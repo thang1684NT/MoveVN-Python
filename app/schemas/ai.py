@@ -1,0 +1,102 @@
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class VehicleSearchFilters(BaseModel):
+    pickup_city: str | None = None
+    province: str | None = None
+    district: str | None = None
+    from_date: datetime | None = None
+    to_date: datetime | None = None
+    customer_lat: float | None = None
+    customer_lng: float | None = None
+    radius_km: float | None = None
+
+
+class VehicleSearchRequest(BaseModel):
+    user_id: int | None = None
+    query: str
+    filters: VehicleSearchFilters = Field(default_factory=VehicleSearchFilters)
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class ParsedVehicleQuery(BaseModel):
+    filters: dict[str, Any] = Field(default_factory=dict)
+    semantic_query: str
+
+
+class VehicleSearchItem(BaseModel):
+    vehicle_id: int
+    rank: int
+    match_score: float
+    vector_score: float | None = None
+    reason: str
+    vehicle: dict[str, Any] = Field(default_factory=dict)
+
+
+class VehicleSearchResponse(BaseModel):
+    parsed: ParsedVehicleQuery
+    items: list[VehicleSearchItem]
+    provider_trace: dict[str, str | None] = Field(default_factory=dict)
+
+
+class QueryParseRequest(BaseModel):
+    query: str
+
+
+class EmbedRequest(BaseModel):
+    text: str
+    model: str | None = None
+
+
+class EmbedResponse(BaseModel):
+    model: str
+    dimension: int
+    embedding: list[float]
+
+
+class VehicleRerankRequest(BaseModel):
+    query: str
+    parsed: ParsedVehicleQuery
+    candidates: list[dict[str, Any]]
+    limit: int = Field(default=10, ge=1, le=50)
+
+
+class ModelTestRequest(BaseModel):
+    purpose: str
+    provider: str
+    model: str
+    prompt: str | None = None
+
+
+class ModelTestResponse(BaseModel):
+    ok: bool
+    purpose: str
+    provider: str
+    model: str
+    latency_ms: int
+    message: str
+
+
+class VehicleReindexResponse(BaseModel):
+    ok: bool
+    vehicle_id: int
+    embedding_model: str
+    content_hash: str | None = None
+    message: str
+
+
+class VehicleBatchReindexRequest(BaseModel):
+    vehicle_ids: list[int] = Field(default_factory=list)
+    limit: int = Field(default=100, ge=1, le=500)
+    include_all_statuses: bool = False
+    status: str | None = "Approved"
+
+
+class VehicleBatchReindexResponse(BaseModel):
+    total: int
+    indexed: int
+    failed: int
+    items: list[VehicleReindexResponse]
