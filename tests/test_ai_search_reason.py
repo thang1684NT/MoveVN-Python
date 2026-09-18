@@ -1,0 +1,13 @@
+from app.services.ai_search_service import AiSearchService
+
+
+def test_build_reason_parses_json_feature_strings() -> None:
+    reason = AiSearchService._build_reason(
+        {"features": '["ABS", "Camera lui"]'},
+        {"price_max": 1_500_000},
+    )
+
+    assert "ABS" in reason
+    assert "Camera lui" in reason
+    assert "[," not in reason
+
