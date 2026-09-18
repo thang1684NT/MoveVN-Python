@@ -38,6 +38,9 @@ class Settings(BaseSettings):
     ai_groq_base_url: str = "https://api.groq.com/openai/v1"
     ai_openrouter_api_key: str | None = None
     ai_openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    ai_runtime_config_base_url: str | None = None
+    ai_runtime_config_api_key: str | None = None
+    ai_runtime_config_cache_seconds: int = 0
 
     model_config = SettingsConfigDict(
         env_file=".env",

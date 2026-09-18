@@ -6,7 +6,7 @@ from app.services.ai_search_service import AiSearchService
 
 
 class EmptyLlmRerankService(AiSearchService):
-    async def _rerank_with_llm(self, request):  # type: ignore[override]
+    async def _rerank_with_llm(self, request, runtime_config=None):  # type: ignore[override]
         return []
 
 
@@ -32,4 +32,3 @@ async def test_rerank_falls_back_when_llm_returns_empty(monkeypatch) -> None:
 
     assert len(result) == 1
     assert result[0].vehicle_id == 1
-

@@ -70,6 +70,13 @@ class ModelTestRequest(BaseModel):
     provider: str
     model: str
     prompt: str | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    top_k: int | None = None
+    max_tokens: int | None = None
+    stop_sequences: str | None = None
+    api_key: str | None = None
+    base_url: str | None = None
 
 
 class ModelTestResponse(BaseModel):
