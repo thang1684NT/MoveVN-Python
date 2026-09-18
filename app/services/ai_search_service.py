@@ -48,6 +48,9 @@ class ChatCompletionResult:
     error: str | None = None
 
 
+_runtime_config_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
 def _get_db_dsn() -> tuple[str | None, str | None]:
     raw_value = get_settings().ai_search_db_connection
     if not raw_value or raw_value.strip().strip("'\"") == "":
@@ -95,11 +98,52 @@ def _json_safe(value: Any) -> Any:
 
 
 class AiSearchService:
+    @staticmethod
+    def _format_runtime_trace(task_code: str, runtime_config: dict[str, Any] | None, fallback: str) -> str:
+        if not runtime_config:
+            return fallback
+
+        provider = runtime_config.get("provider") or "unknown"
+        model = runtime_config.get("model") or "unknown"
+        config_id = runtime_config.get("taskConfigId") or "unknown"
+        key_id = runtime_config.get("providerKeyId")
+        key_name = runtime_config.get("providerKeyName")
+        key_mode = "auto" if runtime_config.get("providerKeyAutoSelected") else "selected"
+        key_label = f"{key_name or key_id or 'none'}"
+        return f"{provider}:{model} task={task_code} config={config_id} key={key_label} key_mode={key_mode}"
+
+    async def _get_runtime_config(self, task_code: str) -> dict[str, Any] | None:
+        settings = get_settings()
+        if not settings.ai_runtime_config_base_url:
+            return None
+
+        cached = _runtime_config_cache.get(task_code)
+        now = time.time()
+        if cached and now - cached[0] <= settings.ai_runtime_config_cache_seconds:
+            return cached[1]
+
+        url = f"{settings.ai_runtime_config_base_url.rstrip('/')}/api/admin/ai/runtime-config/{task_code}"
+        api_key = settings.ai_runtime_config_api_key or settings.internal_api_key
+        try:
+            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+                response = await client.get(url, headers={"X-API-Key": api_key})
+                response.raise_for_status()
+                payload = response.json()
+        except httpx.HTTPError:
+            return None
+
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, dict):
+            return None
+
+        _runtime_config_cache[task_code] = (now, data)
+        return data
+
     async def search_vehicles(self, request: VehicleSearchRequest) -> VehicleSearchResponse:
         settings = get_settings()
         parsed = request.parsed or await self.parse_query(request.query)
         embedding = await self.embed(parsed.semantic_query)
-        candidates, search_trace = await self._search_candidates(request, parsed, embedding.embedding)
+        candidates, search_trace = await self._search_candidates(request, parsed, embedding.embedding, embedding.model)
         reranked = await self.rerank(
             VehicleRerankRequest(
                 query=request.query,
@@ -115,22 +159,27 @@ class AiSearchService:
                 limit=request.limit,
             )
         )
+        query_parser_config = None if request.parsed else await self._get_runtime_config("query_parser")
+        embedding_config = await self._get_runtime_config("embedding")
+        reranker_config = await self._get_runtime_config("vehicle_reranker")
 
         return VehicleSearchResponse(
             parsed=parsed,
             items=reranked,
             provider_trace={
-                "query_parser": "provided" if request.parsed else f"{settings.ai_query_parser_provider}:{settings.ai_query_parser_model}",
-                "embedding": embedding.model,
+                "query_parser": "provided" if request.parsed else self._format_runtime_trace("query_parser", query_parser_config, f"{settings.ai_query_parser_provider}:{settings.ai_query_parser_model}"),
+                "embedding": self._format_runtime_trace("embedding", embedding_config, f"{settings.ai_embedding_provider}:{embedding.model}"),
                 "vehicle_search": search_trace,
-                "vehicle_reranker": f"{settings.ai_vehicle_reranker_provider}:{settings.ai_vehicle_reranker_model}",
+                "vehicle_reranker": self._format_runtime_trace("vehicle_reranker", reranker_config, f"{settings.ai_vehicle_reranker_provider}:{settings.ai_vehicle_reranker_model}"),
             },
         )
 
     async def parse_query(self, query: str) -> ParsedVehicleQuery:
         settings = get_settings()
-        if settings.ai_query_parser_provider.lower() != "rule_based":
-            parsed = await self._parse_query_with_llm(query)
+        runtime_config = await self._get_runtime_config("query_parser")
+        provider = str(runtime_config.get("provider") if runtime_config else settings.ai_query_parser_provider)
+        if provider.lower() != "rule_based":
+            parsed = await self._parse_query_with_llm(query, runtime_config)
             if parsed is not None:
                 return parsed
 
@@ -269,9 +318,13 @@ class AiSearchService:
 
     async def embed(self, text: str, model: str | None = None) -> EmbedResponse:
         settings = get_settings()
-        selected_model = model or settings.ai_embedding_model
-        if settings.ai_embedding_provider.lower() == "gemini" and settings.ai_gemini_api_key:
-            provider_embedding = await self._embed_with_gemini(text, selected_model)
+        runtime_config = await self._get_runtime_config("embedding")
+        selected_model = model or (runtime_config.get("model") if runtime_config else None) or settings.ai_embedding_model
+        provider = str(runtime_config.get("provider") if runtime_config else settings.ai_embedding_provider)
+        api_key = runtime_config.get("apiKey") if runtime_config else settings.ai_gemini_api_key
+        base_url = runtime_config.get("baseUrl") if runtime_config else settings.ai_gemini_base_url
+        if provider.lower() == "gemini" and api_key:
+            provider_embedding = await self._embed_with_gemini(text, selected_model, str(api_key), str(base_url))
             if provider_embedding is not None:
                 return provider_embedding
 
@@ -294,8 +347,10 @@ class AiSearchService:
 
     async def rerank(self, request: VehicleRerankRequest) -> list[VehicleSearchItem]:
         settings = get_settings()
-        if settings.ai_vehicle_reranker_provider.lower() != "rule_based":
-            reranked = await self._rerank_with_llm(request)
+        runtime_config = await self._get_runtime_config("vehicle_reranker")
+        provider = str(runtime_config.get("provider") if runtime_config else settings.ai_vehicle_reranker_provider)
+        if provider.lower() != "rule_based":
+            reranked = await self._rerank_with_llm(request, runtime_config)
             if reranked:
                 return reranked
 
@@ -348,12 +403,18 @@ class AiSearchService:
                     },
                     {"role": "user", "content": request.prompt or "Return JSON health check."},
                 ],
-                temperature=0,
+                temperature=request.temperature if request.temperature is not None else 0,
+                max_tokens=request.max_tokens,
+                top_p=request.top_p,
+                top_k=request.top_k,
+                stop_sequences=request.stop_sequences,
+                api_key=request.api_key,
+                base_url=request.base_url,
             )
             ok = result.content is not None
             message = "Provider responded." if ok else (result.error or "Provider call failed.")
         elif provider == "gemini":
-            result = await self._embed_with_gemini(request.prompt or "ping", request.model)
+            result = await self._embed_with_gemini(request.prompt or "ping", request.model, request.api_key, request.base_url)
             ok = result is not None
             message = "Gemini embedding responded." if ok else "Gemini call failed or API key is missing."
 
@@ -518,11 +579,11 @@ DO UPDATE SET
             await connection.close()
         return [int(row["id"]) for row in rows]
 
-    async def _parse_query_with_llm(self, query: str) -> ParsedVehicleQuery | None:
+    async def _parse_query_with_llm(self, query: str, runtime_config: dict[str, Any] | None = None) -> ParsedVehicleQuery | None:
         settings = get_settings()
         content = await self._chat_completion(
-            provider=settings.ai_query_parser_provider,
-            model=settings.ai_query_parser_model,
+            provider=str(runtime_config.get("provider") if runtime_config else settings.ai_query_parser_provider),
+            model=str(runtime_config.get("model") if runtime_config else settings.ai_query_parser_model),
             messages=[
                 {
                     "role": "system",
@@ -535,7 +596,13 @@ DO UPDATE SET
                 },
                 {"role": "user", "content": query},
             ],
-            temperature=0,
+            temperature=float(runtime_config.get("temperature") if runtime_config and runtime_config.get("temperature") is not None else 0),
+            max_tokens=runtime_config.get("maxTokens") if runtime_config else None,
+            top_p=runtime_config.get("topP") if runtime_config else None,
+            top_k=runtime_config.get("topK") if runtime_config else None,
+            stop_sequences=runtime_config.get("stopSequences") if runtime_config else None,
+            api_key=runtime_config.get("apiKey") if runtime_config else None,
+            base_url=runtime_config.get("baseUrl") if runtime_config else None,
         )
         if not content:
             return None
@@ -547,17 +614,25 @@ DO UPDATE SET
             semantic_query=str(payload.get("semantic_query") or query),
         )
 
-    async def _embed_with_gemini(self, text: str, model: str) -> EmbedResponse | None:
+    async def _embed_with_gemini(
+        self,
+        text: str,
+        model: str,
+        api_key: str | None = None,
+        base_url: str | None = None,
+    ) -> EmbedResponse | None:
         settings = get_settings()
-        if not settings.ai_gemini_api_key:
+        selected_api_key = api_key or settings.ai_gemini_api_key
+        selected_base_url = base_url or settings.ai_gemini_base_url
+        if not selected_api_key:
             return None
 
-        url = f"{settings.ai_gemini_base_url.rstrip('/')}/models/{model}:embedContent"
+        url = f"{selected_base_url.rstrip('/')}/models/{model}:embedContent"
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
                 response = await client.post(
                     url,
-                    headers={"x-goog-api-key": settings.ai_gemini_api_key},
+                    headers={"x-goog-api-key": selected_api_key},
                     json={
                         "model": f"models/{model}",
                         "content": {"parts": [{"text": text}]},
@@ -576,7 +651,11 @@ DO UPDATE SET
             return None
         return EmbedResponse(model=model, dimension=len(values), embedding=[float(value) for value in values])
 
-    async def _rerank_with_llm(self, request: VehicleRerankRequest) -> list[VehicleSearchItem] | None:
+    async def _rerank_with_llm(
+        self,
+        request: VehicleRerankRequest,
+        runtime_config: dict[str, Any] | None = None,
+    ) -> list[VehicleSearchItem] | None:
         settings = get_settings()
         compact_candidates = [
             {
@@ -584,11 +663,11 @@ DO UPDATE SET
                 "vector_score": item.get("vector_score"),
                 "vehicle": item.get("vehicle"),
             }
-            for item in request.candidates[:50]
+            for item in request.candidates[:request.limit]
         ]
         content = await self._chat_completion(
-            provider=settings.ai_vehicle_reranker_provider,
-            model=settings.ai_vehicle_reranker_model,
+            provider=str(runtime_config.get("provider") if runtime_config else settings.ai_vehicle_reranker_provider),
+            model=str(runtime_config.get("model") if runtime_config else settings.ai_vehicle_reranker_model),
             messages=[
                 {
                     "role": "system",
@@ -611,7 +690,13 @@ DO UPDATE SET
                     ),
                 },
             ],
-            temperature=0,
+            temperature=float(runtime_config.get("temperature") if runtime_config and runtime_config.get("temperature") is not None else 0),
+            max_tokens=runtime_config.get("maxTokens") if runtime_config else None,
+            top_p=runtime_config.get("topP") if runtime_config else None,
+            top_k=runtime_config.get("topK") if runtime_config else None,
+            stop_sequences=runtime_config.get("stopSequences") if runtime_config else None,
+            api_key=runtime_config.get("apiKey") if runtime_config else None,
+            base_url=runtime_config.get("baseUrl") if runtime_config else None,
         )
         if not content:
             return None
@@ -646,8 +731,25 @@ DO UPDATE SET
         model: str,
         messages: list[dict[str, str]],
         temperature: float,
+        max_tokens: int | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        stop_sequences: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
     ) -> str | None:
-        result = await self._chat_completion_result(provider, model, messages, temperature)
+        result = await self._chat_completion_result(
+            provider,
+            model,
+            messages,
+            temperature,
+            max_tokens,
+            top_p,
+            top_k,
+            stop_sequences,
+            api_key,
+            base_url,
+        )
         return result.content
 
     async def _chat_completion_result(
@@ -656,35 +758,48 @@ DO UPDATE SET
         model: str,
         messages: list[dict[str, str]],
         temperature: float,
+        max_tokens: int | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        stop_sequences: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
     ) -> ChatCompletionResult:
         settings = get_settings()
         provider_key = provider.lower()
         if provider_key == "gemini":
-            return await self._gemini_chat_completion_result(model, messages, temperature)
+            return await self._gemini_chat_completion_result(model, messages, temperature, max_tokens, top_p, top_k, stop_sequences, api_key, base_url)
 
         if provider_key == "groq":
-            api_key = settings.ai_groq_api_key
-            base_url = settings.ai_groq_base_url
+            selected_api_key = api_key or settings.ai_groq_api_key
+            selected_base_url = base_url or settings.ai_groq_base_url
         elif provider_key == "openrouter":
-            api_key = settings.ai_openrouter_api_key
-            base_url = settings.ai_openrouter_base_url
+            selected_api_key = api_key or settings.ai_openrouter_api_key
+            selected_base_url = base_url or settings.ai_openrouter_base_url
         else:
             return ChatCompletionResult(None, f"Unsupported provider: {provider}")
 
-        if not api_key:
+        if not selected_api_key:
             return ChatCompletionResult(None, f"{provider.upper()} API key is not configured.")
 
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+                payload: dict[str, Any] = {
+                    "model": model,
+                    "messages": messages,
+                    "temperature": temperature,
+                    "response_format": {"type": "json_object"},
+                }
+                if max_tokens:
+                    payload["max_tokens" if provider_key == "openrouter" else "max_completion_tokens"] = max_tokens
+                if top_p is not None:
+                    payload["top_p"] = top_p
+                if stop_sequences:
+                    payload["stop"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
                 response = await client.post(
-                    f"{base_url.rstrip('/')}/chat/completions",
-                    headers={"Authorization": f"Bearer {api_key}"},
-                    json={
-                        "model": model,
-                        "messages": messages,
-                        "temperature": temperature,
-                        "response_format": {"type": "json_object"},
-                    },
+                    f"{selected_base_url.rstrip('/')}/chat/completions",
+                    headers={"Authorization": f"Bearer {selected_api_key}"},
+                    json=payload,
                 )
                 response.raise_for_status()
                 payload = response.json()
@@ -708,9 +823,17 @@ DO UPDATE SET
         model: str,
         messages: list[dict[str, str]],
         temperature: float,
+        max_tokens: int | None = None,
+        top_p: float | None = None,
+        top_k: int | None = None,
+        stop_sequences: str | None = None,
+        api_key: str | None = None,
+        base_url: str | None = None,
     ) -> ChatCompletionResult:
         settings = get_settings()
-        if not settings.ai_gemini_api_key:
+        selected_api_key = api_key or settings.ai_gemini_api_key
+        selected_base_url = base_url or settings.ai_gemini_base_url
+        if not selected_api_key:
             return ChatCompletionResult(None, "GEMINI API key is not configured.")
 
         system_parts: list[dict[str, str]] = []
@@ -742,15 +865,23 @@ DO UPDATE SET
                 "responseMimeType": "application/json",
             },
         }
+        if max_tokens:
+            payload["generationConfig"]["maxOutputTokens"] = max_tokens
+        if top_p is not None:
+            payload["generationConfig"]["topP"] = top_p
+        if top_k is not None:
+            payload["generationConfig"]["topK"] = top_k
+        if stop_sequences:
+            payload["generationConfig"]["stopSequences"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
         if system_parts:
             payload["systemInstruction"] = {"parts": system_parts}
 
-        url = f"{settings.ai_gemini_base_url.rstrip('/')}/models/{model}:generateContent"
+        url = f"{selected_base_url.rstrip('/')}/models/{model}:generateContent"
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
                 response = await client.post(
                     url,
-                    headers={"x-goog-api-key": settings.ai_gemini_api_key},
+                    headers={"x-goog-api-key": selected_api_key},
                     json=payload,
                 )
                 response.raise_for_status()
@@ -790,6 +921,7 @@ DO UPDATE SET
         request: VehicleSearchRequest,
         parsed: ParsedVehicleQuery,
         embedding: list[float],
+        embedding_model: str,
     ) -> tuple[list[SearchCandidate], str]:
         settings = get_settings()
         if asyncpg is None:
@@ -800,7 +932,7 @@ DO UPDATE SET
 
         vector_literal = "[" + ",".join(str(value) for value in embedding) + "]"
         clauses = ['v.status = \'Approved\'']
-        args: list[Any] = [vector_literal, settings.ai_embedding_model]
+        args: list[Any] = [vector_literal, embedding_model]
 
         def add_arg(value: Any) -> str:
             args.append(value)
