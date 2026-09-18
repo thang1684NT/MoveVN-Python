@@ -23,6 +23,24 @@ class Settings(BaseSettings):
     face_match_manual_threshold: float = 0.55
     low_ocr_confidence_threshold: float = 0.65
     good_ocr_confidence_threshold: float = 0.80
+    ai_search_db_connection: str | None = None
+    ai_embedding_provider: str = "local"
+    ai_embedding_model: str = "local-hash-embedding"
+    ai_embedding_dimension: int = 768
+    ai_vector_similarity_threshold: float | None = None
+    ai_query_parser_provider: str = "rule_based"
+    ai_query_parser_model: str = "rule-based-parser"
+    ai_vehicle_reranker_provider: str = "rule_based"
+    ai_vehicle_reranker_model: str = "rule-based-reranker"
+    ai_gemini_api_key: str | None = None
+    ai_gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
+    ai_groq_api_key: str | None = None
+    ai_groq_base_url: str = "https://api.groq.com/openai/v1"
+    ai_openrouter_api_key: str | None = None
+    ai_openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    ai_runtime_config_base_url: str | None = None
+    ai_runtime_config_api_key: str | None = None
+    ai_runtime_config_cache_seconds: int = 0
 
     model_config = SettingsConfigDict(
         env_file=".env",
