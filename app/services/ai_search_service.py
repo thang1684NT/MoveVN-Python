@@ -17,6 +17,7 @@ except ModuleNotFoundError:  # pragma: no cover - keeps the service bootable bef
     asyncpg = None
 
 import httpx
+from unidecode import unidecode
 
 from app.core.config import get_settings
 from app.schemas.ai import (
@@ -96,7 +97,7 @@ def _json_safe(value: Any) -> Any:
 class AiSearchService:
     async def search_vehicles(self, request: VehicleSearchRequest) -> VehicleSearchResponse:
         settings = get_settings()
-        parsed = await self.parse_query(request.query)
+        parsed = request.parsed or await self.parse_query(request.query)
         embedding = await self.embed(parsed.semantic_query)
         candidates, search_trace = await self._search_candidates(request, parsed, embedding.embedding)
         reranked = await self.rerank(
@@ -119,7 +120,7 @@ class AiSearchService:
             parsed=parsed,
             items=reranked,
             provider_trace={
-                "query_parser": f"{settings.ai_query_parser_provider}:{settings.ai_query_parser_model}",
+                "query_parser": "provided" if request.parsed else f"{settings.ai_query_parser_provider}:{settings.ai_query_parser_model}",
                 "embedding": embedding.model,
                 "vehicle_search": search_trace,
                 "vehicle_reranker": f"{settings.ai_vehicle_reranker_provider}:{settings.ai_vehicle_reranker_model}",
@@ -138,14 +139,35 @@ class AiSearchService:
     def _parse_query_rule_based(self, query: str) -> ParsedVehicleQuery:
         normalized = query.strip()
         lowered = normalized.lower()
+        ascii_query = unidecode(lowered)
         filters: dict[str, Any] = {}
 
+        filters.update(self._parse_location_filters(ascii_query))
+
+        ascii_seat_match = re.search(r"(\d+)\s*(cho|seats?|ghe)", ascii_query)
+        if ascii_seat_match:
+            filters["seats_min"] = int(ascii_seat_match.group(1))
+
+        ascii_price_match = re.search(
+            r"(?:duoi|khoang|tam|toi da|max|<=|gia)\s*(\d+)\s*(?:trieu|tr)\s*(\d+)?",
+            ascii_query,
+        )
+        if ascii_price_match:
+            filters["price_max"] = int(ascii_price_match.group(1)) * 1_000_000
+            if ascii_price_match.group(2):
+                filters["price_max"] += int(ascii_price_match.group(2)) * 100_000
+
+        parsed_dates = self._parse_date_range(ascii_query)
+        if parsed_dates:
+            filters["start_date"] = parsed_dates[0]
+            filters["end_date"] = parsed_dates[1]
+
         seat_match = re.search(r"(\d+)\s*(ch[oỗ]|seats?|gh[eế])", lowered)
-        if seat_match:
+        if seat_match and "seats_min" not in filters:
             filters["seats_min"] = int(seat_match.group(1))
 
         compact_price_match = re.search(r"(?:d[uư][oớ]i|<=|t[oố]i đa|max)\s*(\d+)\s*tr\s*(\d+)", lowered)
-        if compact_price_match:
+        if compact_price_match and "price_max" not in filters:
             filters["price_max"] = int(compact_price_match.group(1)) * 1_000_000 + int(compact_price_match.group(2)) * 100_000
         price_match = re.search(r"(?:d[uư][oớ]i|<=|t[oố]i đa|max)\s*(\d+(?:[,.]\d+)?)\s*(tr|tri[eệ]u|k|ng[aà]n)?", lowered)
         if price_match and "price_max" not in filters:
@@ -177,6 +199,74 @@ class AiSearchService:
 
         return ParsedVehicleQuery(filters=filters, semantic_query=semantic_query or normalized)
 
+    @staticmethod
+    def _parse_location_filters(ascii_query: str) -> dict[str, Any]:
+        location_aliases = [
+            (("sai gon", "saigon", "tp hcm", "tphcm", "hcm", "ho chi minh"), "Thành phố Hồ Chí Minh"),
+            (("da nang", "danang"), "Thành phố Đà Nẵng"),
+            (("ha noi", "hanoi"), "Thành phố Hà Nội"),
+            (("hai phong", "haiphong"), "Thành phố Hải Phòng"),
+            (("hue", "thua thien hue"), "Thành phố Huế"),
+            (("can tho", "cantho"), "Thành phố Cần Thơ"),
+        ]
+
+        filters: dict[str, Any] = {}
+        for aliases, province in location_aliases:
+            if any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", ascii_query) for alias in aliases):
+                filters["province"] = province
+                break
+
+        district_aliases = [
+            (("quan 1", "q1", "district 1"), "Quận 1"),
+            (("quan 3", "q3", "district 3"), "Quận 3"),
+            (("quan 7", "q7", "district 7"), "Quận 7"),
+            (("thu duc", "tp thu duc"), "Thủ Đức"),
+            (("hai chau",), "Hải Châu"),
+            (("son tra",), "Sơn Trà"),
+        ]
+        for aliases, district in district_aliases:
+            if any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", ascii_query) for alias in aliases):
+                filters["district"] = district
+                break
+
+        return filters
+
+    @staticmethod
+    def _parse_date_range(ascii_query: str) -> tuple[str, str] | None:
+        if not any(token in ascii_query for token in ("tu", "den", "toi", "ngay")):
+            return None
+
+        matches = list(
+            re.finditer(
+                r"(?<!\d)(\d{1,2})\s*(?:/|-|thang\s+)\s*(\d{1,2})(?:\s*(?:/|-|nam\s+)\s*(\d{4}))?",
+                ascii_query,
+            )
+        )
+        if len(matches) < 2:
+            return None
+
+        current_year = datetime.now().year
+
+        def build(match: re.Match[str]) -> date | None:
+            day = int(match.group(1))
+            month = int(match.group(2))
+            year = int(match.group(3) or current_year)
+            try:
+                return date(year, month, day)
+            except ValueError:
+                return None
+
+        start = build(matches[0])
+        end = build(matches[1])
+        if not start or not end:
+            return None
+        if end < start and not matches[1].group(3):
+            try:
+                end = date(start.year + 1, end.month, end.day)
+            except ValueError:
+                return None
+        return start.isoformat(), end.isoformat()
+
     async def embed(self, text: str, model: str | None = None) -> EmbedResponse:
         settings = get_settings()
         selected_model = model or settings.ai_embedding_model
@@ -206,7 +296,7 @@ class AiSearchService:
         settings = get_settings()
         if settings.ai_vehicle_reranker_provider.lower() != "rule_based":
             reranked = await self._rerank_with_llm(request)
-            if reranked is not None:
+            if reranked:
                 return reranked
 
         hard_filters = request.parsed.filters
@@ -244,7 +334,10 @@ class AiSearchService:
         ok = bool(request.provider and request.model and request.purpose)
         message = "Model config accepted."
 
-        if request.provider.lower() in {"groq", "openrouter"}:
+        provider = request.provider.lower()
+        purpose = request.purpose.lower()
+
+        if provider in {"groq", "openrouter"} or (provider == "gemini" and "embed" not in purpose):
             result = await self._chat_completion_result(
                 provider=request.provider,
                 model=request.model,
@@ -259,7 +352,7 @@ class AiSearchService:
             )
             ok = result.content is not None
             message = "Provider responded." if ok else (result.error or "Provider call failed.")
-        elif request.provider.lower() == "gemini":
+        elif provider == "gemini":
             result = await self._embed_with_gemini(request.prompt or "ping", request.model)
             ok = result is not None
             message = "Gemini embedding responded." if ok else "Gemini call failed or API key is missing."
@@ -436,7 +529,8 @@ DO UPDATE SET
                     "content": (
                         "Bạn là query parser cho search thuê xe. Chỉ trả JSON hợp lệ với keys: "
                         "filters và semantic_query. filters chỉ được gồm seats_min, price_max, "
-                        "vehicle_type, fuel_type, transmission."
+                        "vehicle_type, fuel_type, transmission, province, district, start_date, end_date. "
+                        "Map Sai Gon, Saigon, HCM, TP HCM to province='Thành phố Hồ Chí Minh'."
                     ),
                 },
                 {"role": "user", "content": query},
@@ -544,7 +638,7 @@ DO UPDATE SET
                     vehicle=candidate.get("vehicle") or {},
                 )
             )
-        return items
+        return items or None
 
     async def _chat_completion(
         self,
@@ -565,6 +659,9 @@ DO UPDATE SET
     ) -> ChatCompletionResult:
         settings = get_settings()
         provider_key = provider.lower()
+        if provider_key == "gemini":
+            return await self._gemini_chat_completion_result(model, messages, temperature)
+
         if provider_key == "groq":
             api_key = settings.ai_groq_api_key
             base_url = settings.ai_groq_base_url
@@ -604,6 +701,74 @@ DO UPDATE SET
         content = message.get("content")
         if not content:
             return ChatCompletionResult(None, f"{provider} returned empty content.")
+        return ChatCompletionResult(content)
+
+    async def _gemini_chat_completion_result(
+        self,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+    ) -> ChatCompletionResult:
+        settings = get_settings()
+        if not settings.ai_gemini_api_key:
+            return ChatCompletionResult(None, "GEMINI API key is not configured.")
+
+        system_parts: list[dict[str, str]] = []
+        contents: list[dict[str, Any]] = []
+        for message in messages:
+            role = message.get("role", "user")
+            content = message.get("content") or ""
+            if not content:
+                continue
+            if role == "system":
+                system_parts.append({"text": content})
+                continue
+
+            gemini_role = "model" if role == "assistant" else "user"
+            contents.append(
+                {
+                    "role": gemini_role,
+                    "parts": [{"text": content}],
+                }
+            )
+
+        if not contents:
+            return ChatCompletionResult(None, "Gemini request has no user content.")
+
+        payload: dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {
+                "temperature": temperature,
+                "responseMimeType": "application/json",
+            },
+        }
+        if system_parts:
+            payload["systemInstruction"] = {"parts": system_parts}
+
+        url = f"{settings.ai_gemini_base_url.rstrip('/')}/models/{model}:generateContent"
+        try:
+            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+                response = await client.post(
+                    url,
+                    headers={"x-goog-api-key": settings.ai_gemini_api_key},
+                    json=payload,
+                )
+                response.raise_for_status()
+                response_payload = response.json()
+        except httpx.HTTPStatusError as exc:
+            body = exc.response.text[:500] if exc.response is not None else ""
+            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}")
+        except httpx.HTTPError as exc:
+            return ChatCompletionResult(None, f"gemini request failed: {exc}")
+
+        candidates = response_payload.get("candidates") or []
+        if not candidates:
+            return ChatCompletionResult(None, "gemini returned no candidates.")
+
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        content = "".join(str(part.get("text") or "") for part in parts).strip()
+        if not content:
+            return ChatCompletionResult(None, "gemini returned empty content.")
         return ChatCompletionResult(content)
 
     @staticmethod
@@ -710,6 +875,7 @@ LIMIT {limit_placeholder};
             vehicle = _json_safe(dict(row))
             vector_score = float(vehicle.pop("vector_score") or 0)
             vehicle_id = int(vehicle.pop("id"))
+            vehicle["features"] = self._normalize_features(vehicle.get("features"))
             candidates.append(
                 SearchCandidate(
                     vehicle_id=vehicle_id,
@@ -729,8 +895,46 @@ LIMIT {limit_placeholder};
         return None
 
     @staticmethod
+    def _normalize_features(value: Any) -> list[str]:
+        if value is None:
+            return []
+
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return []
+            try:
+                return AiSearchService._normalize_features(json.loads(text))
+            except json.JSONDecodeError:
+                return [text]
+
+        if not isinstance(value, (list, tuple, set)):
+            return []
+
+        features: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            if item is None:
+                continue
+            if isinstance(item, dict):
+                raw = item.get("name") or item.get("Name") or item.get("title") or item.get("value")
+            else:
+                raw = item
+
+            text = str(raw or "").strip()
+            if not text or text in {"[", "]", ",", '"'}:
+                continue
+
+            key = text.lower()
+            if key not in seen:
+                seen.add(key)
+                features.append(text)
+
+        return features
+
+    @staticmethod
     def _build_embedding_text(vehicle: dict[str, Any]) -> str:
-        features = vehicle.get("features") or []
+        features = AiSearchService._normalize_features(vehicle.get("features"))
         return " ".join(
             value
             for value in [
@@ -766,7 +970,7 @@ LIMIT {limit_placeholder};
             str(vehicle.get(key) or "")
             for key in ("description", "brand_name", "model_name", "variant_name", "body_type", "fuel_type")
         ).lower()
-        haystack += " " + " ".join(str(feature).lower() for feature in vehicle.get("features") or [])
+        haystack += " " + " ".join(feature.lower() for feature in AiSearchService._normalize_features(vehicle.get("features")))
         tokens = {token for token in re.findall(r"\w+", query.lower()) if len(token) >= 3}
         if not tokens:
             return 0.0
@@ -780,6 +984,6 @@ LIMIT {limit_placeholder};
             parts.append(f"đáp ứng yêu cầu từ {seats_min} chỗ")
         if price_max := filters.get("price_max"):
             parts.append(f"giá không vượt {price_max:,} VND/ngày")
-        if features := vehicle.get("features"):
+        if features := AiSearchService._normalize_features(vehicle.get("features")):
             parts.append("có tiện ích " + ", ".join(str(feature) for feature in features[:3]))
         return "Xe phù hợp vì " + "; ".join(parts) + "." if parts else "Xe phù hợp với nội dung tìm kiếm."

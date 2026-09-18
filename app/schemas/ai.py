@@ -19,6 +19,7 @@ class VehicleSearchRequest(BaseModel):
     user_id: int | None = None
     query: str
     filters: VehicleSearchFilters = Field(default_factory=VehicleSearchFilters)
+    parsed: "ParsedVehicleQuery | None" = None
     limit: int = Field(default=10, ge=1, le=50)
 
 
