@@ -23,16 +23,16 @@ All non-health endpoints require:
 X-API-Key: dev-ai-verification-key
 ```
 
-Example vehicle registration request:
+Example vehicle registration request (multipart form):
 
-```json
-{
-  "expectedVehicleType": "Motorbike",
-  "expectedLicensePlate": "59X1-12345",
-  "expectedBrand": "Honda",
-  "expectedModel": "Air Blade 125",
-  "fileUrl": "https://..."
-}
+```powershell
+curl.exe -X POST http://127.0.0.1:8001/verify/vehicle-registration `
+  -H "X-API-Key: dev-ai-verification-key" `
+  -F "file=@C:/Users/LEGION/Pictures/WinnerX.png" `
+  -F "expectedVehicleType=Motorbike" `
+  -F "expectedLicensePlate=59X1-12345" `
+  -F "expectedBrand=Honda" `
+  -F "expectedModel=Air Blade 125"
 ```
 
 `expectedLicensePlate`, `expectedBrand`, and `expectedModel` are optional. Model matching is base-name tolerant, so an OCR result like
@@ -93,8 +93,9 @@ sample_images/
   face/
 ```
 
-For local manual testing you can pass a file path in `imageUrl`, `frontImageUrl`, or `fileUrl`.
-In backend integration, pass Cloudinary/private signed URLs.
+For vehicle registration, upload the image as `file`. The other URL-based endpoints still accept a local
+file path in their image URL fields. The backend downloads stored vehicle document URLs and forwards the
+image as multipart data to the vehicle registration endpoint.
 
 ## OCR Scope
 

@@ -1,5 +1,31 @@
+import cv2
+import numpy as np
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.main import app
 from app.schemas.common import Recommendation, VehicleType
+from app.services.ocr_service import OcrProcessingError
+from app.services.ocr_space_service import OcrSpaceService
 from app.services.vehicle_registration_service import VehicleRegistrationService
+
+
+client = TestClient(app)
+
+
+def test_vehicle_registration_swagger_uses_accepted_form_field_names() -> None:
+    operation = client.get("/openapi.json").json()["paths"]["/verify/vehicle-registration"]["post"]
+    schema_name = operation["requestBody"]["content"]["multipart/form-data"]["schema"]["$ref"].split("/")[-1]
+    schema = app.openapi()["components"]["schemas"][schema_name]
+
+    assert set(schema["properties"]) == {
+        "file",
+        "expectedVehicleType",
+        "expectedLicensePlate",
+        "expectedBrand",
+        "expectedModel",
+    }
+    assert set(schema["required"]) == {"file", "expectedVehicleType"}
 
 
 def test_two_letter_plate_is_not_assumed_car_without_text_evidence() -> None:
@@ -83,3 +109,47 @@ def test_blurry_image_requires_manual_review_when_ocr_is_not_confident() -> None
     recommendation = service._recommend(["IMAGE_TOO_BLURRY"], 0.7)
 
     assert recommendation == Recommendation.MANUAL_REVIEW
+
+
+def test_vehicle_registration_file_blocks_ocr_processing_failure(monkeypatch) -> None:
+    image = np.full((600, 900, 3), 240, dtype=np.uint8)
+    encoded_ok, encoded = cv2.imencode(".png", image)
+    assert encoded_ok
+
+    async def fail_ocr(self, content: bytes, file_name: str, content_type: str):
+        raise OcrProcessingError("OCR.space returned 413 Payload Too Large")
+
+    monkeypatch.setattr(OcrSpaceService, "read_text_bytes", fail_ocr)
+    response = client.post(
+        "/verify/vehicle-registration",
+        headers={"X-API-Key": get_settings().internal_api_key},
+        data={
+            "expectedVehicleType": "Motorbike",
+            "expectedLicensePlate": "59X1-12345",
+            "expectedBrand": "Honda",
+            "expectedModel": "Winner X",
+        },
+        files={"file": ("cavet.png", encoded.tobytes(), "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["valid"] is False
+    assert payload["recommendation"] == "NeedMoreInfo"
+    assert "OCR_PROCESSING_FAILED" in payload["flags"]
+
+
+def test_large_vehicle_registration_image_is_compressed_for_ocr() -> None:
+    image = np.random.default_rng(7).integers(0, 256, (1600, 2400, 3), dtype=np.uint8)
+    encoded_ok, encoded = cv2.imencode(".png", image)
+    assert encoded_ok
+    assert len(encoded) > 900_000
+
+    content, file_name, content_type = VehicleRegistrationService._prepare_ocr_upload(
+        encoded.tobytes(), image, "cavet.png", "image/png"
+    )
+
+    assert len(content) <= 900_000
+    assert file_name == "vehicle-registration.jpg"
+    assert content_type == "image/jpeg"
+    assert cv2.imdecode(np.frombuffer(content, dtype=np.uint8), cv2.IMREAD_COLOR) is not None
