@@ -58,7 +58,7 @@ class VehicleRegistrationService:
                 0.0,
                 VehicleRegistrationExtracted(rawText=[]),
                 ["OCR_ENGINE_UNAVAILABLE"],
-                Recommendation.MANUAL_REVIEW,
+                Recommendation.NEED_MORE_INFO,
                 str(exc),
             )
         except OcrProcessingError as exc:
@@ -72,7 +72,7 @@ class VehicleRegistrationService:
                 0.0,
                 VehicleRegistrationExtracted(rawText=[]),
                 ["OCR_PROCESSING_FAILED"],
-                Recommendation.MANUAL_REVIEW,
+                Recommendation.NEED_MORE_INFO,
                 str(exc),
             )
 
@@ -92,6 +92,66 @@ class VehicleRegistrationService:
             )
 
         return self.build_response_from_lines(request, lines, flags)
+
+    async def verify_file(
+        self,
+        request: VehicleRegistrationVerificationRequest,
+        content: bytes,
+        file_name: str,
+        content_type: str,
+    ) -> VehicleRegistrationVerificationResponse:
+        if len(content) > get_settings().max_image_bytes:
+            return self._file_error("IMAGE_TOO_LARGE", "Image is larger than configured maximum size.")
+
+        try:
+            image = self.loader._decode(content)
+        except ImageLoadError as exc:
+            return self._file_error("IMAGE_DECODE_FAILED", str(exc))
+
+        flags = self.quality.check_image(image, DocumentType.VEHICLE_REGISTRATION).flags
+        try:
+            ocr_content, ocr_name, ocr_type = self._prepare_ocr_upload(content, image, file_name, content_type)
+            lines = await self.ocr_space.read_text_bytes(ocr_content, ocr_name, ocr_type)
+        except OcrUnavailableError as exc:
+            return self._file_error("OCR_ENGINE_UNAVAILABLE", str(exc), flags)
+        except OcrProcessingError as exc:
+            return self._file_error("OCR_PROCESSING_FAILED", str(exc), flags)
+
+        return self.build_response_from_lines(request, lines, flags)
+
+    @staticmethod
+    def _prepare_ocr_upload(content: bytes, image, file_name: str, content_type: str) -> tuple[bytes, str, str]:
+        max_ocr_bytes = min(get_settings().max_image_bytes, 900_000)
+        if len(content) <= max_ocr_bytes:
+            return content, file_name, content_type
+
+        import cv2
+
+        height, width = image.shape[:2]
+        for max_side in (2400, 2000, 1600, 1200):
+            scale = min(1.0, max_side / max(height, width))
+            resized = cv2.resize(image, (round(width * scale), round(height * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else image
+            for quality in (90, 80, 70, 60):
+                encoded_ok, encoded = cv2.imencode(".jpg", resized, [cv2.IMWRITE_JPEG_QUALITY, quality])
+                if encoded_ok and len(encoded) <= max_ocr_bytes:
+                    return encoded.tobytes(), "vehicle-registration.jpg", "image/jpeg"
+
+        raise OcrProcessingError("Image could not be compressed for OCR.")
+
+    def _file_error(self, flag: str, message: str, flags: list[str] | None = None) -> VehicleRegistrationVerificationResponse:
+        return self._response(
+            False,
+            VehicleType.UNKNOWN,
+            False,
+            None,
+            None,
+            None,
+            0.0,
+            VehicleRegistrationExtracted(rawText=[]),
+            [*(flags or []), flag],
+            Recommendation.NEED_MORE_INFO,
+            message,
+        )
 
     def build_response_from_lines(
         self,

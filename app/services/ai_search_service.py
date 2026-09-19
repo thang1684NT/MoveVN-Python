@@ -661,7 +661,11 @@ DO UPDATE SET
             {
                 "vehicle_id": item.get("vehicle_id"),
                 "vector_score": item.get("vector_score"),
-                "vehicle": item.get("vehicle"),
+                "vehicle": {
+                    key: value
+                    for key, value in (item.get("vehicle") or {}).items()
+                    if key not in {"featured_image", "address", "deposit_percent"}
+                },
             }
             for item in request.candidates[:request.limit]
         ]
