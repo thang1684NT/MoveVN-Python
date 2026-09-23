@@ -9,6 +9,8 @@ from app.schemas.ai import (
     ModelTestResponse,
     QueryParseRequest,
     ParsedVehicleQuery,
+    VehicleDescriptionSuggestionRequest,
+    VehicleDescriptionSuggestionResponse,
     VehicleBatchReindexRequest,
     VehicleBatchReindexResponse,
     VehicleReindexResponse,
@@ -18,6 +20,11 @@ from app.schemas.ai import (
     VehicleSearchResponse,
 )
 from app.services.ai_search_service import AiSearchService
+from app.services.vehicle_description_service import (
+    AiGenerationError,
+    AiRuntimeConfigurationError,
+    VehicleDescriptionService,
+)
 
 router = APIRouter(
     prefix="/ai",
@@ -51,6 +58,19 @@ async def embed(request: EmbedRequest) -> EmbedResponse:
 async def rerank_vehicles(request: VehicleRerankRequest) -> list[VehicleSearchItem]:
     service = AiSearchService()
     return await service.rerank(request)
+
+
+@router.post("/vehicles/description-suggestion", response_model=VehicleDescriptionSuggestionResponse)
+async def generate_vehicle_description(
+    request: VehicleDescriptionSuggestionRequest,
+) -> VehicleDescriptionSuggestionResponse:
+    service = VehicleDescriptionService()
+    try:
+        return await service.generate(request)
+    except AiRuntimeConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except AiGenerationError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/vehicles/{vehicle_id}/reindex", response_model=VehicleReindexResponse)

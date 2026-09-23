@@ -3,19 +3,19 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.config import get_settings
 from app.schemas.ai import ParsedVehicleQuery, VehicleRerankRequest
-from app.services import ai_search_service
-from app.services.ai_search_service import AiSearchService
+from app.services.vehicle_rerank_service import VehicleRerankService
 
 
-class EmptyLlmRerankService(AiSearchService):
+class EmptyLlmRerankService(VehicleRerankService):
     async def _rerank_with_llm(self, request, runtime_config=None):  # type: ignore[override]
         return []
 
 
 @pytest.mark.anyio
 async def test_rerank_falls_back_when_llm_returns_empty(monkeypatch) -> None:
-    settings = ai_search_service.get_settings()
+    settings = get_settings()
     monkeypatch.setattr(settings, "ai_vehicle_reranker_provider", "groq")
 
     result = await EmptyLlmRerankService().rerank(
@@ -39,9 +39,9 @@ async def test_rerank_falls_back_when_llm_returns_empty(monkeypatch) -> None:
 
 @pytest.mark.anyio
 async def test_llm_rerank_omits_display_fields_but_keeps_full_vehicle(monkeypatch) -> None:
-    service = AiSearchService()
+    service = VehicleRerankService()
     completion = AsyncMock(return_value='{"selected":[{"vehicle_id":1,"rank":1,"match_score":0.9,"reason":"Phu hop"}]}')
-    monkeypatch.setattr(service, "_chat_completion", completion)
+    monkeypatch.setattr(service._provider_service, "chat_completion", completion)
     vehicle = {
         "brand_name": "Toyota",
         "description": "SUV rong rai",
