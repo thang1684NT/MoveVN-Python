@@ -8,7 +8,7 @@ from app.core.config import get_settings
 from app.schemas.ai import VehicleRerankRequest, VehicleSearchItem
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
-from app.services.vehicle_ai_utils import normalize_features
+from app.services.vehicle_ai_utils import motorbike_type_label, normalize_features
 
 
 class VehicleRerankService:
@@ -155,8 +155,10 @@ class VehicleRerankService:
     def soft_match_bonus(query: str, vehicle: dict[str, Any]) -> float:
         haystack = " ".join(
             str(vehicle.get(key) or "")
-            for key in ("description", "brand_name", "model_name", "variant_name", "body_type", "fuel_type")
+            for key in ("description", "brand_name", "model_name", "variant_name",
+                        "body_type", "fuel_type", "bike_type", "engine_capacity")
         ).lower()
+        haystack += " " + motorbike_type_label(vehicle.get("bike_type")).lower()
         haystack += " " + " ".join(feature.lower() for feature in normalize_features(vehicle.get("features")))
         tokens = {token for token in re.findall(r"\w+", query.lower()) if len(token) >= 3}
         if not tokens:

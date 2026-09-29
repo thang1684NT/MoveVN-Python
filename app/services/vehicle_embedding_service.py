@@ -19,7 +19,7 @@ from app.schemas.ai import (
 )
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
-from app.services.vehicle_ai_utils import get_db_dsn, normalize_features
+from app.services.vehicle_ai_utils import get_db_dsn, motorbike_type_label, normalize_features
 
 
 class VehicleEmbeddingService:
@@ -105,6 +105,9 @@ SELECT
     vmv.transmission,
     vmv.fuel_type,
     vmv.body_type,
+    vmv.drivetrain,
+    vmv.bike_type,
+    vmv.engine_capacity,
     a.province,
     a.district,
     COALESCE(json_agg(DISTINCT vf.name) FILTER (WHERE vf.name IS NOT NULL), '[]') AS features
@@ -118,7 +121,8 @@ LEFT JOIN "VehicleFeature" vf ON vf.id = vfm.feature_id
 WHERE v.id = $1
 GROUP BY
     v.id, vb.name, vm.name, vmv.name, vmv.seat_count, vmv.transmission,
-    vmv.fuel_type, vmv.body_type, a.province, a.district;
+    vmv.fuel_type, vmv.body_type, vmv.drivetrain, vmv.bike_type,
+    vmv.engine_capacity, a.province, a.district;
 """,
                 vehicle_id,
             )
@@ -182,6 +186,7 @@ DO UPDATE SET
         if not vehicle_ids:
             vehicle_ids = await self._load_vehicle_ids_for_reindex(
                 request.limit,
+                request.offset,
                 include_all_statuses=request.include_all_statuses,
                 status=request.status,
             )
@@ -198,6 +203,7 @@ DO UPDATE SET
     async def _load_vehicle_ids_for_reindex(
         self,
         limit: int,
+        offset: int,
         include_all_statuses: bool,
         status: str | None,
     ) -> list[int]:
@@ -208,14 +214,13 @@ DO UPDATE SET
         try:
             if include_all_statuses:
                 rows = await connection.fetch(
-                    'SELECT id FROM "Vehicles" ORDER BY created_at DESC LIMIT $1;',
-                    limit,
+                    'SELECT id FROM "Vehicles" ORDER BY id LIMIT $1 OFFSET $2;',
+                    limit, offset,
                 )
             else:
                 rows = await connection.fetch(
-                    'SELECT id FROM "Vehicles" WHERE status = $1 ORDER BY created_at DESC LIMIT $2;',
-                    status or "Approved",
-                    limit,
+                    'SELECT id FROM "Vehicles" WHERE status = $1 ORDER BY id LIMIT $2 OFFSET $3;',
+                    status or "Approved", limit, offset,
                 )
         finally:
             await connection.close()
@@ -223,21 +228,52 @@ DO UPDATE SET
 
     @staticmethod
     def build_embedding_text(vehicle: dict[str, Any]) -> str:
-        features = normalize_features(vehicle.get("features"))
-        return " ".join(
-            value
-            for value in [
-                f"{vehicle.get('brand_name') or ''} {vehicle.get('model_name') or ''} {vehicle.get('variant_name') or ''}".strip(),
-                f"Loại xe: {vehicle.get('vehicle_type') or ''}",
-                f"Năm sản xuất: {vehicle.get('year') or ''}",
-                f"Số chỗ: {vehicle.get('seat_count') or ''}",
-                f"Hộp số: {vehicle.get('transmission') or ''}",
-                f"Nhiên liệu: {vehicle.get('fuel_type') or ''}",
-                f"Kiểu dáng: {vehicle.get('body_type') or ''}",
-                f"Mô tả: {vehicle.get('description') or ''}",
-                f"Tiện ích: {', '.join(str(feature) for feature in features)}",
-                f"Khu vực: {vehicle.get('district') or ''}, {vehicle.get('province') or ''}",
-                f"Địa chỉ nhận xe: {vehicle.get('address') or ''}",
-            ]
-            if value.strip()
+        def add(parts: list[str], label: str, value: Any) -> None:
+            if value is not None and str(value).strip():
+                parts.append(f"{label}: {str(value).strip()}")
+
+        vehicle_type = str(vehicle.get("vehicle_type") or "").strip().lower()
+        name = " ".join(
+            str(vehicle.get(key) or "").strip()
+            for key in ("brand_name", "model_name", "variant_name")
+            if str(vehicle.get(key) or "").strip()
         )
+        parts = [name] if name else []
+        type_label = {"car": "ô tô (Car)", "motorbike": "xe máy (Motorbike)",
+                      "motorcycle": "xe máy (Motorbike)"}.get(vehicle_type, vehicle.get("vehicle_type"))
+        add(parts, "Loại xe", type_label)
+        add(parts, "Năm sản xuất", vehicle.get("year"))
+        add(parts, "Số chỗ", vehicle.get("seat_count"))
+
+        if vehicle_type in {"motorbike", "motorcycle"}:
+            bike_type = vehicle.get("bike_type")
+            if bike_type:
+                label = motorbike_type_label(bike_type)
+                add(parts, "Loại xe máy", f"{label} ({bike_type})" if label != bike_type else label)
+            add(parts, "Dung tích động cơ", vehicle.get("engine_capacity"))
+        else:
+            transmission = vehicle.get("transmission")
+            transmission_label = {"Automatic": "số tự động", "Manual": "số sàn",
+                                  "CVT": "hộp số vô cấp", "DCT": "hộp số ly hợp kép"}.get(transmission)
+            add(parts, "Hộp số", f"{transmission_label} ({transmission})" if transmission_label else transmission)
+            add(parts, "Kiểu thân xe", vehicle.get("body_type"))
+            drivetrain = vehicle.get("drivetrain")
+            drivetrain_label = {"FWD": "cầu trước", "RWD": "cầu sau",
+                                "AWD": "bốn bánh toàn thời gian", "4WD": "bốn bánh"}.get(drivetrain)
+            add(parts, "Dẫn động", f"{drivetrain_label} ({drivetrain})" if drivetrain_label else drivetrain)
+
+        fuel_type = vehicle.get("fuel_type")
+        fuel_label = {"Gasoline": "xăng", "Diesel": "dầu", "Electric": "điện",
+                      "Hybrid": "hybrid", "Plug-in Hybrid": "hybrid sạc ngoài"}.get(fuel_type)
+        add(parts, "Nhiên liệu", f"{fuel_label} ({fuel_type})" if fuel_label else fuel_type)
+        add(parts, "Mô tả", vehicle.get("description"))
+        features = sorted(normalize_features(vehicle.get("features")), key=str.casefold)
+        add(parts, "Tiện ích", ", ".join(features))
+        area = ", ".join(
+            str(vehicle.get(key) or "").strip()
+            for key in ("district", "province")
+            if str(vehicle.get(key) or "").strip()
+        )
+        add(parts, "Khu vực", area)
+        add(parts, "Địa chỉ nhận xe", vehicle.get("address"))
+        return " ".join(parts)
