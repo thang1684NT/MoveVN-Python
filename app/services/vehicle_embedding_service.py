@@ -31,6 +31,16 @@ class VehicleEmbeddingService:
         self._runtime_config_service = runtime_config_service or AiRuntimeConfigService()
         self._provider_service = provider_service or AiProviderService()
 
+    async def get_embedding_identity(self) -> tuple[str, int]:
+        """Resolve the configured vector identity without calling the embedding API."""
+        settings = get_settings()
+        config = await self._runtime_config_service.get("embedding")
+        provider = str(config.get("provider") if config else settings.ai_embedding_provider)
+        model = (config.get("model") if config else None) or settings.ai_embedding_model
+        if provider.lower() == "local":
+            model = "local-hash-embedding-v1"
+        return model, settings.ai_embedding_dimension
+
     async def embed(self, text: str, model: str | None = None) -> EmbedResponse:
         settings = get_settings()
         runtime_config = await self._runtime_config_service.get("embedding")
@@ -52,6 +62,9 @@ class VehicleEmbeddingService:
             if provider_embedding is not None:
                 return provider_embedding
 
+        if provider.lower() != "local":
+            raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
+
         dimension = settings.ai_embedding_dimension
 
         # Keeps local development and fallback search deterministic without provider credentials.
@@ -64,7 +77,7 @@ class VehicleEmbeddingService:
 
         norm = math.sqrt(sum(value * value for value in values)) or 1.0
         return EmbedResponse(
-            model=selected_model,
+            model="local-hash-embedding-v1",
             dimension=dimension,
             embedding=[round(value / norm, 6) for value in values],
         )
@@ -132,6 +145,10 @@ GROUP BY
 
             embedding_text = self.build_embedding_text(dict(vehicle))
             content_hash = hashlib.sha256(embedding_text.encode("utf-8")).hexdigest()
+            identity, dimension = await self.get_embedding_identity()
+            stored = await connection.fetchval('SELECT content_hash FROM vehicle_embeddings WHERE vehicle_id=$1 AND embedding_model=$2 AND embedding_dimension=$3', vehicle_id, identity, dimension)
+            if stored == content_hash:
+                return VehicleReindexResponse(ok=True, vehicle_id=vehicle_id, embedding_model=identity, content_hash=content_hash, message="Unchanged")
             embedding = await self.embed(embedding_text)
             vector_literal = "[" + ",".join(str(value) for value in embedding.embedding) + "]"
 
