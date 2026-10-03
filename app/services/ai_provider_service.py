@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -9,12 +11,42 @@ import httpx
 
 from app.core.config import get_settings
 from app.schemas.ai import EmbedResponse
+from app.services.ai_task_executor import response_error
+
+logger = logging.getLogger(__name__)
+
+MAX_RATE_LIMIT_DELAY_SECONDS = 15
+
+
+async def _post_with_rate_limit_retry(client: httpx.AsyncClient, url: str, *,
+                                      headers: dict[str, str], payload: dict[str, Any],
+                                      provider: str) -> httpx.Response:
+    """POST once; on 429 honour Retry-After (capped) and retry a single time."""
+    response = await client.post(url, headers=headers, json=payload)
+    if response.status_code != 429:
+        return response
+    delay = 2.0
+    try:
+        delay = float(response.headers.get("retry-after", "2"))
+    except (TypeError, ValueError):
+        delay = 2.0
+    delay = min(max(delay, 1.0), MAX_RATE_LIMIT_DELAY_SECONDS)
+    logger.warning("%s rate limited; backing off %.0fs before one retry", provider, delay)
+    await asyncio.sleep(delay)
+    return await client.post(url, headers=headers, json=payload)
+
+
+async def _post_chat(client, url, *, headers, payload, provider, retry_rate_limit):
+    if retry_rate_limit:
+        return await _post_with_rate_limit_retry(client, url, headers=headers, payload=payload, provider=provider)
+    return await client.post(url, headers=headers, json=payload)
 
 
 @dataclass
 class ChatCompletionResult:
     content: str | None
     error: str | None = None
+    error_code: str | None = None
 
 
 class AiProviderService:
@@ -57,6 +89,7 @@ class AiProviderService:
         stop_sequences: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
+        retry_rate_limit: bool = True,
     ) -> ChatCompletionResult:
         settings = get_settings()
         provider_key = provider.lower()
@@ -71,6 +104,7 @@ class AiProviderService:
                 stop_sequences,
                 api_key,
                 base_url,
+                retry_rate_limit,
             )
 
         if provider_key == "groq":
@@ -99,18 +133,23 @@ class AiProviderService:
                     payload["top_p"] = top_p
                 if stop_sequences:
                     payload["stop"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
-                response = await client.post(
+                response = await _post_chat(
+                    client,
                     f"{selected_base_url.rstrip('/')}/chat/completions",
                     headers={"Authorization": f"Bearer {selected_api_key}"},
-                    json=payload,
+                    payload=payload,
+                    provider=provider_key, retry_rate_limit=retry_rate_limit,
                 )
                 response.raise_for_status()
                 payload = response.json()
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
-            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}")
+            code = response_error(exc.response)
+            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}", code)
+        except httpx.TimeoutException:
+            return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:
-            return ChatCompletionResult(None, f"{provider} request failed: {exc}")
+            return ChatCompletionResult(None, "Provider network error.", "AI_PROVIDER_ERROR")
 
         choices = payload.get("choices") or []
         if not choices:
@@ -167,6 +206,7 @@ class AiProviderService:
         stop_sequences: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
+        retry_rate_limit: bool = True,
     ) -> ChatCompletionResult:
         settings = get_settings()
         selected_api_key = api_key or settings.ai_gemini_api_key
@@ -217,18 +257,23 @@ class AiProviderService:
         url = f"{selected_base_url.rstrip('/')}/models/{model}:generateContent"
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
-                response = await client.post(
+                response = await _post_chat(
+                    client,
                     url,
                     headers={"x-goog-api-key": selected_api_key},
-                    json=payload,
+                    payload=payload,
+                    provider="gemini", retry_rate_limit=retry_rate_limit,
                 )
                 response.raise_for_status()
                 response_payload = response.json()
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
-            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}")
+            code = response_error(exc.response)
+            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}", code)
+        except httpx.TimeoutException:
+            return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:
-            return ChatCompletionResult(None, f"gemini request failed: {exc}")
+            return ChatCompletionResult(None, "Provider network error.", "AI_PROVIDER_ERROR")
 
         candidates = response_payload.get("candidates") or []
         if not candidates:
