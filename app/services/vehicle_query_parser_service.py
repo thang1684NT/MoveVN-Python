@@ -201,6 +201,10 @@ class VehicleQueryParserService:
             (("thu duc", "tp thu duc"), "Thủ Đức"),
             (("hai chau",), "Hải Châu"),
             (("son tra",), "Sơn Trà"),
+            (("ngu hanh son",), "Ngũ Hành Sơn"),
+            (("thanh khe",), "Thanh Khê"),
+            (("lien chieu",), "Liên Chiểu"),
+            (("cam le",), "Cẩm Lệ"),
         ]
         for aliases, district in district_aliases:
             if any(re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", ascii_query) for alias in aliases):

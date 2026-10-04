@@ -37,7 +37,7 @@ class VehicleSearchRepository:
             return [], db_error
 
         vector_literal = "[" + ",".join(str(value) for value in embedding) + "]"
-        clauses = ["v.status = 'Approved'"]
+        clauses = ["v.status = 'Approved'", f"ve.embedding_dimension = {len(embedding)}"]
         args: list[Any] = [vector_literal, embedding_model]
 
         def add_arg(value: Any) -> str:

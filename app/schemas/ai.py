@@ -89,6 +89,12 @@ class VehicleDescriptionSuggestionResponse(BaseModel):
 
 
 class ModelTestRequest(BaseModel):
+    runtime_config: dict | None = None
+    simulate_primary_failure: bool = False
+    output_schema: str | None = None
+    timeout_seconds: int = 30
+    system_prompt: str | None = None
+    user_prompt_template: str | None = None
     purpose: str
     provider: str
     model: str

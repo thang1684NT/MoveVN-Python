@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api import ai, cccd, driver_license, face, health, image_quality, national_id, vehicle_registration, yolo_vietocr
+from app.api import ai, assistant, cccd, driver_license, face, health, image_quality, national_id, vehicle_registration, yolo_vietocr
 from app.core.logging import configure_logging
 
 
@@ -14,6 +14,7 @@ app = FastAPI(
 
 app.include_router(health.router)
 app.include_router(ai.router)
+app.include_router(assistant.router)
 app.include_router(image_quality.router)
 app.include_router(national_id.router)
 app.include_router(driver_license.router)

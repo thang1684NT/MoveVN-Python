@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import copy
 from typing import Any
 
 import httpx
@@ -12,15 +13,15 @@ _runtime_config_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 class AiRuntimeConfigService:
-    async def get(self, task_code: str) -> dict[str, Any] | None:
+    async def get(self, task_code: str, *, use_cache: bool = True) -> dict[str, Any] | None:
         settings = get_settings()
         if not settings.ai_runtime_config_base_url:
             return None
 
         cached = _runtime_config_cache.get(task_code)
         now = time.time()
-        if cached and now - cached[0] <= settings.ai_runtime_config_cache_seconds:
-            return cached[1]
+        if use_cache and cached and now - cached[0] <= settings.ai_runtime_config_cache_seconds:
+            return copy.deepcopy(cached[1])
 
         url = f"{settings.ai_runtime_config_base_url.rstrip('/')}/api/admin/ai/runtime-config/{task_code}"
         api_key = settings.ai_runtime_config_api_key or settings.internal_api_key
@@ -29,15 +30,16 @@ class AiRuntimeConfigService:
                 response = await client.get(url, headers={"X-API-Key": api_key})
                 response.raise_for_status()
                 payload = response.json()
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError):
             return None
 
         data = payload.get("data") if isinstance(payload, dict) else None
         if not isinstance(data, dict):
             return None
 
-        _runtime_config_cache[task_code] = (now, data)
-        return data
+        if use_cache:
+            _runtime_config_cache[task_code] = (now, data)
+        return copy.deepcopy(data)
 
     @staticmethod
     def format_trace(task_code: str, runtime_config: dict[str, Any] | None, fallback: str) -> str:
