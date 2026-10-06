@@ -1,8 +1,8 @@
-from app.services.ai_search_service import AiSearchService
+from app.services.vehicle_rerank_service import VehicleRerankService
 
 
 def test_build_reason_parses_json_feature_strings() -> None:
-    reason = AiSearchService._build_reason(
+    reason = VehicleRerankService.build_reason(
         {"features": '["ABS", "Camera lui"]'},
         {"price_max": 1_500_000},
     )

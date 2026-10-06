@@ -1,8 +1,8 @@
-from app.services.ai_search_service import AiSearchService
+from app.services.vehicle_query_parser_service import VehicleQueryParserService
 
 
 def test_rule_based_parser_maps_major_city_aliases_to_full_province_names() -> None:
-    service = AiSearchService()
+    service = VehicleQueryParserService()
 
     cases = {
         "toi muon thue xe o da nang": "Thành phố Đà Nẵng",
@@ -14,6 +14,6 @@ def test_rule_based_parser_maps_major_city_aliases_to_full_province_names() -> N
     }
 
     for query, expected_province in cases.items():
-        parsed = service._parse_query_rule_based(query)
+        parsed = service.parse_rule_based(query)
         assert parsed.filters["province"] == expected_province
 

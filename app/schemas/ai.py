@@ -65,7 +65,36 @@ class VehicleRerankRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
 
 
+class VehicleDescriptionSuggestionRequest(BaseModel):
+    brand_name: str = Field(min_length=1, max_length=100)
+    model_name: str = Field(min_length=1, max_length=150)
+    variant_name: str | None = Field(default=None, max_length=150)
+    vehicle_type: str = Field(min_length=1, max_length=50)
+    year: int = Field(ge=1900, le=2100)
+    odometer_km: int | None = Field(default=None, ge=0)
+    seat_count: int | None = Field(default=None, ge=1)
+    transmission: str | None = Field(default=None, max_length=50)
+    fuel_type: str | None = Field(default=None, max_length=50)
+    body_type: str | None = Field(default=None, max_length=50)
+    bike_type: str | None = Field(default=None, max_length=50)
+    engine_capacity: str | None = Field(default=None, max_length=50)
+    features: list[str] = Field(default_factory=list, max_length=30)
+    address: str | None = Field(default=None, max_length=500)
+    area_name: str | None = Field(default=None, max_length=250)
+    existing_description: str | None = Field(default=None, max_length=2000)
+
+
+class VehicleDescriptionSuggestionResponse(BaseModel):
+    description: str = Field(min_length=1, max_length=1500)
+
+
 class ModelTestRequest(BaseModel):
+    runtime_config: dict | None = None
+    simulate_primary_failure: bool = False
+    output_schema: str | None = None
+    timeout_seconds: int = 30
+    system_prompt: str | None = None
+    user_prompt_template: str | None = None
     purpose: str
     provider: str
     model: str
@@ -99,6 +128,7 @@ class VehicleReindexResponse(BaseModel):
 class VehicleBatchReindexRequest(BaseModel):
     vehicle_ids: list[int] = Field(default_factory=list)
     limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
     include_all_statuses: bool = False
     status: str | None = "Approved"
 
