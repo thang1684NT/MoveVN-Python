@@ -67,7 +67,7 @@ class VehicleDescriptionService:
 
         user_instruction = str(runtime_config.get("userPromptTemplate") or "").strip() or (
             "Hãy tạo hoặc cải thiện mô tả dựa trên dữ liệu xe dưới đây. "
-            "Nếu có mô tả hiện tại, chỉ giữ lại ý đúng và viết lại thành một đoạn giới thiệu mượt mà."
+            "Nếu có mô tả hiện tại, chỉ giữ lại ý đúng và viết lại thành một đoạn giới thiệu mượt mà , phải sử dụng tiếng việt."
         )
         vehicle_data = request.model_dump(
             exclude_none=True,

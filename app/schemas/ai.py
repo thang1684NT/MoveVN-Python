@@ -128,6 +128,7 @@ class VehicleReindexResponse(BaseModel):
 class VehicleBatchReindexRequest(BaseModel):
     vehicle_ids: list[int] = Field(default_factory=list)
     limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
     include_all_statuses: bool = False
     status: str | None = "Approved"
 

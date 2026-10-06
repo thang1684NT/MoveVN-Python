@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 try:
@@ -49,13 +50,27 @@ class VehicleSearchRepository:
         if price_max := filters.get("price_max"):
             clauses.append(f"v.price_per_day <= {add_arg(float(price_max))}")
         if vehicle_type := filters.get("vehicle_type"):
-            clauses.append(f"LOWER(v.vehicle_type) = LOWER({add_arg(vehicle_type)})")
+            if str(vehicle_type).lower() == "motorbike":
+                clauses.append("v.vehicle_type IN ('Motorbike', 'Motorcycle')")
+            else:
+                clauses.append(f"LOWER(v.vehicle_type) = LOWER({add_arg(vehicle_type)})")
         if transmission := filters.get("transmission"):
             clauses.append(f"LOWER(vmv.transmission) = LOWER({add_arg(transmission)})")
-        if request.filters.province:
-            clauses.append(f"LOWER(a.province) LIKE LOWER({add_arg('%' + request.filters.province + '%')})")
-        if request.filters.district:
-            clauses.append(f"LOWER(a.district) LIKE LOWER({add_arg('%' + request.filters.district + '%')})")
+        if fuel_type := filters.get("fuel_type"):
+            clauses.append(f"LOWER(vmv.fuel_type) = LOWER({add_arg(fuel_type)})")
+        if bike_type := filters.get("bike_type"):
+            clauses.append(f"LOWER(vmv.bike_type) = LOWER({add_arg(bike_type)})")
+        capacity = str(filters.get("engine_capacity") or "").strip()
+        if re.fullmatch(r"\d{2,4}", capacity):
+            clauses.append(
+                f"regexp_replace(vmv.engine_capacity, '[^0-9]', '', 'g') = {add_arg(capacity)}"
+            )
+        province = request.filters.province or filters.get("province")
+        district = request.filters.district or filters.get("district")
+        if province:
+            clauses.append(f"LOWER(a.province) LIKE LOWER({add_arg('%' + province + '%')})")
+        if district:
+            clauses.append(f"LOWER(a.district) LIKE LOWER({add_arg('%' + district + '%')})")
         if settings.ai_vector_similarity_threshold is not None:
             clauses.append(
                 f"(1 - (ve.embedding <=> $1::vector)) >= "
@@ -81,6 +96,8 @@ SELECT
     vmv.transmission,
     vmv.fuel_type,
     vmv.body_type,
+    vmv.bike_type,
+    vmv.engine_capacity,
     a.province,
     a.district,
     img.image_url AS featured_image,
@@ -98,7 +115,8 @@ LEFT JOIN "VehicleFeature" vf ON vf.id = vfm.feature_id
 WHERE ve.embedding_model = $2 AND {where_sql}
 GROUP BY
     v.id, vb.name, vm.name, vmv.name, vmv.seat_count, vmv.transmission,
-    vmv.fuel_type, vmv.body_type, a.province, a.district, img.image_url,
+    vmv.fuel_type, vmv.body_type, vmv.bike_type, vmv.engine_capacity,
+    a.province, a.district, img.image_url,
     ve.embedding
 ORDER BY ve.embedding <=> $1::vector
 LIMIT {limit_placeholder};

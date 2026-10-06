@@ -82,17 +82,37 @@ class VehicleQueryParserService:
             filters["price_max"] = int(number)
 
         vehicle_type = self._detect_vehicle_type(lowered)
+        bike_types = (
+            (r"\b(?:xe\s+)?(?:tay\s+ga|xe\s+ga|scooter)\b", "Scooter"),
+            (r"\b(?:xe\s+)?con\s+tay\b", "Clutch"),
+            (r"\bxe\s+so\b", "Manual"),
+            (r"\b(?:xe\s+the\s+thao|sport\s*bike)\b", "Sport"),
+            (r"\bcruiser\b", "Cruiser"),
+            (r"\badventure\b", "Adventure"),
+        )
+        for pattern, bike_type in bike_types:
+            if re.search(pattern, ascii_query):
+                filters["bike_type"] = bike_type
+                vehicle_type = vehicle_type or "Motorbike"
+                break
         if vehicle_type:
             filters["vehicle_type"] = vehicle_type
 
-        for fuel_type in ("xăng", "dầu", "điện", "hybrid"):
-            if fuel_type in lowered:
-                filters["fuel_type"] = fuel_type
+        capacity = re.search(r"(?<!\d)(\d{2,4})\s*(?:cc|cm3)(?!\w)", ascii_query)
+        if capacity:
+            filters["engine_capacity"] = capacity.group(1)
 
-        if "số tự động" in lowered or "tu dong" in lowered or "automatic" in lowered:
-            filters["transmission"] = "Automatic"
-        elif "số sàn" in lowered or "so san" in lowered or "manual" in lowered:
-            filters["transmission"] = "Manual"
+        for fuel_name, fuel_type in (("xang", "Gasoline"), ("dau", "Diesel"),
+                                     ("dien", "Electric"), ("hybrid", "Hybrid")):
+            if re.search(rf"\b{fuel_name}\b", ascii_query):
+                filters["fuel_type"] = fuel_type
+                break
+
+        if filters.get("vehicle_type") != "Motorbike":
+            if "số tự động" in lowered or "tu dong" in lowered or "automatic" in lowered:
+                filters["transmission"] = "Automatic"
+            elif "số sàn" in lowered or "so san" in lowered or "manual" in lowered:
+                filters["transmission"] = "Manual"
 
         semantic_query = normalized
         for phrase in ("dưới", "duoi", "tối đa", "toi da", "không quá", "khong qua"):
@@ -116,7 +136,12 @@ class VehicleQueryParserService:
                     "content": (
                         "Bạn là query parser cho search thuê xe. Chỉ trả JSON hợp lệ với keys: "
                         "filters và semantic_query. filters chỉ được gồm seats_min, price_max, "
-                        "vehicle_type, fuel_type, transmission, province, district, start_date, end_date. "
+                        "vehicle_type, fuel_type, transmission, bike_type, engine_capacity, "
+                        "province, district, start_date, end_date. "
+                        "bike_type chỉ dùng một trong Scooter, Manual, Clutch, Sport, Cruiser, Adventure. "
+                        "Với xe máy, không đặt transmission. "
+                        "engine_capacity chỉ là số cc, ví dụ '150'. "
+                        "fuel_type dùng Gasoline, Diesel, Electric, Hybrid hoặc Plug-in Hybrid. "
                         "Map Sai Gon, Saigon, HCM, TP HCM to province='Thành phố Hồ Chí Minh'."
                     ),
                 },
@@ -139,8 +164,16 @@ class VehicleQueryParserService:
         payload = self._provider_service.extract_json_object(content)
         if not payload:
             return None
+        filters = dict(payload.get("filters") or {})
+        capacity = filters.get("engine_capacity")
+        if capacity is not None:
+            match = re.fullmatch(r"\s*(\d{2,4})\s*(?:cc|cm3|cm³)?\s*", str(capacity), re.IGNORECASE)
+            if match:
+                filters["engine_capacity"] = match.group(1)
+            else:
+                filters.pop("engine_capacity", None)
         return ParsedVehicleQuery(
-            filters=dict(payload.get("filters") or {}),
+            filters=filters,
             semantic_query=str(payload.get("semantic_query") or query),
         )
 

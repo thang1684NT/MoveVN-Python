@@ -9,6 +9,21 @@ from urllib.parse import quote_plus
 from app.core.config import get_settings
 
 
+MOTORBIKE_TYPE_LABELS = {
+    "Scooter": "xe tay ga",
+    "Manual": "xe số",
+    "Clutch": "xe côn tay",
+    "Sport": "xe thể thao",
+    "Cruiser": "xe cruiser",
+    "Adventure": "xe adventure",
+}
+
+
+def motorbike_type_label(value: Any) -> str:
+    raw = str(value or "").strip()
+    return MOTORBIKE_TYPE_LABELS.get(raw, raw)
+
+
 def get_db_dsn() -> tuple[str | None, str | None]:
     raw_value = get_settings().ai_search_db_connection
     if not raw_value or raw_value.strip().strip("'\"") == "":
