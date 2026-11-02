@@ -2,16 +2,11 @@ import cv2
 import numpy as np
 
 from fastapi import APIRouter, Depends, File, UploadFile
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import BaseModel, Field
 
 from app.core.security import verify_internal_api_key
 from app.services.cccd_service import CccdService
 from app.services.image_loader import ImageLoadError
-
-
-class NationalIdVerificationRequest(BaseModel):
-    front_image_url: str = Field(alias="frontImageUrl")
-    back_image_url: str | None = Field(default=None, alias="backImageUrl")
 
 
 class NationalIdExtracted(BaseModel):
@@ -40,16 +35,6 @@ router = APIRouter(
     tags=["national-id"],
     dependencies=[Depends(verify_internal_api_key)],
 )
-
-
-@router.post("/national-id", response_model=NationalIdVerificationResponse)
-async def verify_national_id(
-    request: NationalIdVerificationRequest,
-) -> NationalIdVerificationResponse:
-    service = CccdService()
-    result = await service.verify(request.front_image_url, request.back_image_url)
-
-    return _to_response(result)
 
 
 @router.post("/national-id/upload", response_model=NationalIdVerificationResponse)
