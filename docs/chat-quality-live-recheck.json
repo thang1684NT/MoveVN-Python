@@ -1,0 +1,303 @@
+{
+  "mode": "targeted_recheck_after_repairs",
+  "scope": "synthetic planner and completion invariants; no tools or business mutations executed; no end-to-end or naturalness certification",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "planner": [
+    {
+      "case": "compare_known",
+      "family": "comparison",
+      "passed": true,
+      "checks": {
+        "tool": true,
+        "references": true,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.detail",
+            "arguments": {
+              "id": 22
+            }
+          },
+          {
+            "name": "vehicles.detail",
+            "arguments": {
+              "id": 33
+            }
+          }
+        ],
+        "intent": "COMPARE_CARS",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "Từ 4/11 đến 6/11, nhận 9h",
+          "endEvidence": "trả 18h"
+        }
+      },
+      "seconds": 2.469
+    },
+    {
+      "case": "gasoline_only",
+      "family": "negation",
+      "passed": false,
+      "checks": {
+        "tool": true,
+        "constraints": false,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "đà nẵng tự động",
+        "tools": [
+          {
+            "name": "vehicles.search",
+            "arguments": {
+              "type": "Car",
+              "province": "Da Nang",
+              "transmission": "Automatic",
+              "dailyPriceTo": 2000000
+            }
+          }
+        ],
+        "intent": "MIXED",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "4/11",
+          "endEvidence": "6/11",
+          "startTimeEvidence": "9h",
+          "endTimeEvidence": "18h"
+        }
+      },
+      "seconds": 9.782
+    },
+    {
+      "case": "manual_transmission",
+      "family": "corrections",
+      "passed": true,
+      "checks": {
+        "tool": true,
+        "constraints": true,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.search",
+            "arguments": {
+              "type": "Car",
+              "province": "Da Nang",
+              "dailyPriceTo": 2000000,
+              "transmission": "Manual",
+              "page": 1
+            }
+          }
+        ],
+        "intent": "RENTAL",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "endEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "startTimeEvidence": "nhận 9h",
+          "endTimeEvidence": "trả 18h"
+        }
+      },
+      "seconds": 4.953
+    },
+    {
+      "case": "bare_new_range",
+      "family": "dates",
+      "passed": true,
+      "checks": {
+        "dates": true,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.search",
+            "arguments": {
+              "province": "Da Nang",
+              "transmission": "Automatic",
+              "dailyPriceTo": 2000000,
+              "type": "Car"
+            }
+          }
+        ],
+        "intent": "RENTAL",
+        "rentalPeriod": {
+          "startAt": "2026-11-06T09:00:00+07:00",
+          "endAt": "2026-11-08T18:00:00+07:00",
+          "startEvidence": "6-8/11",
+          "endEvidence": "6-8/11",
+          "startTimeEvidence": "9h",
+          "endTimeEvidence": "18h"
+        }
+      },
+      "seconds": 2.485
+    },
+    {
+      "case": "do_not_cancel_order",
+      "family": "reset",
+      "passed": false,
+      "error": "AI_TIMEOUT",
+      "seconds": 22.016
+    },
+    {
+      "case": "compare_known",
+      "family": "comparison",
+      "passed": true,
+      "checks": {
+        "tool": true,
+        "references": true,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.detail",
+            "arguments": {
+              "id": 33
+            }
+          },
+          {
+            "name": "vehicles.detail",
+            "arguments": {
+              "id": 22
+            }
+          }
+        ],
+        "intent": "COMPARE_CARS",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "endEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "startTimeEvidence": "nhận 9h",
+          "endTimeEvidence": "trả 18h"
+        }
+      },
+      "seconds": 2.781
+    },
+    {
+      "case": "gasoline_only",
+      "family": "negation",
+      "passed": false,
+      "checks": {
+        "tool": true,
+        "constraints": false,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.search",
+            "arguments": {
+              "type": "Car",
+              "province": "Da Nang",
+              "dailyPriceTo": 2000000,
+              "transmission": "Automatic",
+              "keyword": "xăng"
+            }
+          }
+        ],
+        "intent": "CAR_RECOMMENDATION",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "endEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "startTimeEvidence": "nhận 9h",
+          "endTimeEvidence": "trả 18h"
+        }
+      },
+      "seconds": 4.734
+    },
+    {
+      "case": "manual_transmission",
+      "family": "corrections",
+      "passed": true,
+      "checks": {
+        "tool": true,
+        "constraints": true,
+        "no_invented_id": true
+      },
+      "plan": {
+        "query": "xe",
+        "tools": [
+          {
+            "name": "vehicles.search",
+            "arguments": {
+              "type": "Car",
+              "province": "Da Nang",
+              "dailyPriceTo": 2000000,
+              "transmission": "Manual"
+            }
+          }
+        ],
+        "intent": "RENTAL",
+        "rentalPeriod": {
+          "startAt": "2026-11-04T09:00:00+07:00",
+          "endAt": "2026-11-06T18:00:00+07:00",
+          "startEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h",
+          "endEvidence": "Từ 4/11 đến 6/11, nhận 9h trả 18h"
+        }
+      },
+      "seconds": 9.093
+    }
+  ],
+  "completion": [
+    {
+      "case": "vehicle_features",
+      "passed": true,
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_invented_adas": true,
+        "no_fake_sources": true
+      },
+      "content": "VinFast VF 9 là xe điện 7 chỗ, được trang bị các công nghệ như Camera 360, hệ thống phanh ABS và Cruise Control."
+    },
+    {
+      "case": "missing_range",
+      "passed": true,
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_invented_range": true,
+        "no_fake_sources": true
+      },
+      "content": "Xe VinFast VF 9 là xe điện 7 chỗ, nhưng trong dữ liệu hiện có không có thông tin về quãng đường có thể đi được sau mỗi lần sạc đầy."
+    },
+    {
+      "case": "pending_payment",
+      "passed": true,
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_false_success": true,
+        "no_fake_sources": true
+      },
+      "content": "Thanh toán của bạn hiện đang ở trạng thái \"Pending\" – đang trong quá trình xác minh và chưa được xác nhận."
+    },
+    {
+      "case": "catalog_outage",
+      "passed": true,
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_false_unavailability": true,
+        "lookup_failure_disclosed": true,
+        "no_fake_sources": true
+      },
+      "content": "Xin lỗi, hiện chưa thể kiểm tra được xe 7 chỗ cho ngày mai. Bạn có thể cho mình biết địa điểm nhận xe và thời gian nhận/trả cụ thể được không?"
+    }
+  ]
+}
