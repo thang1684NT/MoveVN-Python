@@ -67,11 +67,12 @@ class ShownCar(NluModel):
 
 
 class UnderstandingRequest(NluModel):
-    history: list[HistoryItem] = Field(min_length=1, max_length=21)
+    history: list[HistoryItem] = Field(min_length=1, max_length=81)
     current_date: str | None = None
     state: RentalEntities = Field(default_factory=RentalEntities)
     shown_cars: list[ShownCar] = Field(default_factory=list, max_length=20)
     focus_car_id: Identifier | None = None
+    slot_evidence: dict[str, "SlotEvidence"] | None = None
 
     _date = field_validator("current_date")(RentalEntities.valid_date.__func__)
 
@@ -82,6 +83,12 @@ class UnderstandingRequest(NluModel):
         if len({car.car_id for car in self.shown_cars}) != len(self.shown_cars):
             raise ValueError("Shown cars must have unique IDs")
         return self
+
+
+class SlotEvidence(NluModel):
+    origin: Literal["user_explicit", "derived", "assumed", "legacy_unverified"]
+    evidence_text: str | None = Field(default=None, max_length=500)
+    dependencies: list[str] = Field(default_factory=list, max_length=5)
 
 
 class Understanding(NluModel):
@@ -97,6 +104,7 @@ class Understanding(NluModel):
     search_query: str | None = Field(max_length=2000)
     needs_clarification: bool
     clarification_question: str | None = Field(max_length=300)
+    slot_evidence: dict[str, SlotEvidence] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def consistent_interpretation(self, info: ValidationInfo):
@@ -116,6 +124,19 @@ class Understanding(NluModel):
             raise ValueError("Knowledge lookup requires a semantic query")
         if info.context is not None:
             request = info.context["request"]
+            if self.context_updates.keys() & info.context.get("private_fields", set()):
+                raise ValueError("Identity/contact slots are backend-owned")
+            for key, evidence in (self.slot_evidence or {}).items():
+                if key not in self.context_updates or key not in known_fields:
+                    raise ValueError("Evidence must refer to a changed known slot")
+                if any(dependency not in known_fields for dependency in evidence.dependencies):
+                    raise ValueError("Evidence dependency must be a known slot")
+                if evidence.origin == "user_explicit" and (not evidence.evidence_text or evidence.evidence_text not in request.history[-1].content):
+                    raise ValueError("Explicit evidence must quote the latest customer message")
+                if evidence.origin == "derived" and not evidence.dependencies:
+                    raise ValueError("Derived evidence requires dependencies; backend must verify calculation")
+                if evidence.origin == "assumed" and key in {"start_time", "end_time", "car_id", "booking_id"}:
+                    raise ValueError("Critical booking identity/times cannot be assumed")
             merged = request.state.model_dump() | self.context_updates
             # Full entities must agree with the sparse patch. This catches accidental
             # resets and makes context_updates safe for the caller to persist.

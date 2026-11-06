@@ -55,6 +55,14 @@ def test_plan_uses_existing_provider_and_fixed_tool_contract():
     assert "test-provider" not in json.dumps(arguments["messages"])
 
 
+def test_completion_keeps_vietnamese_rule_for_english_customer():
+    assistant, provider = make_service({"content": "Bạn muốn thuê xe ở đâu?", "sources": [], "suggestHandoff": False})
+    asyncio.run(assistant.complete(completion_request(history=[{"role": "user", "content": "hello, find me a car"}])))
+    prompt = provider.chat_completion_result.call_args.kwargs["messages"][0]["content"]
+    assert "Always answer in natural Vietnamese" in prompt
+    assert "even when the customer writes in English" in prompt
+
+
 @pytest.mark.parametrize("payload", [
     {"query": " ", "tools": []}, {"query": "x", "tools": None},
     {"query": "x", "tools": [{"name": "bookings.cancel", "arguments": {"id": 1}}]},
@@ -145,12 +153,12 @@ def test_completion_context_is_bounded_but_keeps_latest_question_and_source_iden
     context = json.loads(provider.chat_completion_result.call_args.kwargs["messages"][1]["content"])
     assert len(context["history"]) >= 1
     assert context["history"][-1]["content"].startswith("latest-question-")
-    # History/excerpts are truncated so Groq never hits 413.
-    assert context["history"][-1]["content"] == history[-1]["content"][:2000]
+    # Old history/evidence may shrink; the latest request keeps every constraint.
+    assert context["history"][-1]["content"] == history[-1]["content"]
     assert context["sources"][0]["id"] == 1
     assert context["sources"][0]["version"] == 2
     assert len(context["sources"][0]["excerpt"]) == 1000
-    assert len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 12000
+    assert len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 24000
 
 
 def test_completion_rejects_citation_to_a_source_omitted_from_bounded_context():

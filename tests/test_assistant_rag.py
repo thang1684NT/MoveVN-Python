@@ -11,6 +11,31 @@ from app.services.vehicle_embedding_service import VehicleEmbeddingService
 from app.services.policy_index_service import chunks
 
 
+@pytest.mark.parametrize("completion,tight", [(False, False), (True, False), (True, True)])
+def test_rental_request_survives_several_short_followups(completion, tight):
+    history = [{"role": "user", "content": "Xe 7 chỗ, tự động, 1 triệu mỗi ngày, nhận ngày mai"}]
+    for question in ["có xe nào", "ở Đà Nẵng nhé", "có mã giảm giá không", "giữ ngày cũ", "2 triệu thì sao"]:
+        history.extend([{"role": "assistant", "content": "Thông tin tham khảo, cần kiểm tra lại."},
+                        {"role": "user", "content": question}])
+    if completion:
+        context = AssistantService._completion_context(CompletionRequest(history=history, sources=[], toolResults=[]), tight=tight)
+    else:
+        context = AssistantService._history_context(PlanRequest(history=history))
+    assert [item for item in context["history"] if item["role"] == "user"] == [item for item in history if item["role"] == "user"]
+
+
+def test_context_pressure_removes_old_assistant_prose_before_customer_constraints(monkeypatch):
+    monkeypatch.setattr("app.services.assistant_service.get_settings", lambda: type("Settings", (), {"assistant_context_bytes": 4096})())
+    history = [{"role": "user", "content": "Xe 7 chỗ số tự động ở Đà Nẵng"},
+               {"role": "assistant", "content": "old prose " * 1200},
+               {"role": "user", "content": "2 triệu mỗi ngày"},
+               {"role": "assistant", "content": "recent prose " * 500},
+               {"role": "user", "content": "giữ ngày cũ"}]
+    context = AssistantService._history_context(PlanRequest(history=history))
+    assert [item for item in context["history"] if item["role"] == "user"] == [item for item in history if item["role"] == "user"]
+    assert context["contextLimited"] is True
+
+
 def test_nested_vehicle_values_are_not_replaced_by_truncation():
     data = {"items": [{"id": 19, "pricePerDay": 450000, "seatCount": 7,
                       "featuredImage": "private-url", "features": ["ABS"], "documents": ["secret"]}],
