@@ -21,6 +21,7 @@ class AssistantError(Exception):
 
 FALLBACK_ERRORS = {"AI_TIMEOUT", "AI_RATE_LIMITED", "AI_PROVIDER_ERROR", "AI_UNAVAILABLE",
                    "AI_INVALID_KEY", "AI_INVALID_RESPONSE"}
+MIN_KEY_RETRY_SECONDS = 3.0
 
 
 def http_error(status: int) -> str:
@@ -42,6 +43,8 @@ def response_error(response: httpx.Response) -> str:
         try:
             error = response.json().get("error", {})
             reasons = {d.get("reason") for d in error.get("details", []) if isinstance(d, dict)}
+            if error.get("code") in {"json_validate_failed", "json_generation_failed"}:
+                return "AI_INVALID_RESPONSE"
             if (reasons & {"API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED"}
                     or error.get("code") == "invalid_api_key" or error.get("status") == "UNAUTHENTICATED"):
                 return "AI_INVALID_KEY"
@@ -71,25 +74,59 @@ def validate_output(validator, payload):
 
 
 def ordered_configs(runtime):
-    if not runtime:
+    if not isinstance(runtime, dict) or not runtime:
         raise AssistantError("AI_UNAVAILABLE")
     configs = runtime.get("configs") or [runtime]
-    return sorted(configs, key=lambda c: (c.get("priority", 100), c.get("fallbackOrder", 1),
-                                          c.get("taskConfigId", 0)))
+    if not isinstance(configs, list) or any(not isinstance(config, dict) for config in configs):
+        raise AssistantError("AI_UNAVAILABLE")
+    try:
+        return sorted(configs, key=lambda c: (int(c.get("priority") or 100), int(c.get("fallbackOrder") or 1),
+                                              int(c.get("taskConfigId") or 0)))
+    except (ValueError, TypeError) as exc:
+        raise AssistantError("AI_UNAVAILABLE") from exc
 
 
 async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failure=False, budget_seconds=22):
+    from app.services.assistant_budget import remaining_seconds
     configs = ordered_configs(runtime)
     attempts = []
+    seen = set()
+    generation_fields = ("temperature", "maxTokens", "topP", "topK", "stopSequences", "responseFormat",
+                         "systemPrompt", "userPromptTemplate", "outputSchema", "supportsTools", "isAvailable")
+
+    def family(config):
+        return (str(config.get("provider") or "").strip().lower(), str(config.get("model") or "").strip(),
+                str(config.get("baseUrl") or "").rstrip("/"))
+
     for index, config in enumerate(configs):
         keys = config.get("apiKeys") or [{"id": config.get("providerKeyId"), "apiKey": config.get("apiKey")}]
         for key in keys:
             candidate = {**config, "apiKey": key.get("apiKey"), "providerKeyId": key.get("id")}
+            # Duplicate admin rows/keys are not independent fallback capacity.
+            # The identity stays request-local and is never emitted in telemetry.
+            identity = (family(candidate), candidate.get("apiKey"), json.dumps(
+                {field: candidate.get(field) for field in generation_fields}, sort_keys=True, default=str))
+            if identity in seen:
+                continue
+            seen.add(identity)
             attempts.append((index, candidate))
-    deadline = time.monotonic() + budget_seconds
+    deadline = time.monotonic() + remaining_seconds(budget_seconds)
+    family_deadlines = {}
+    key_retry_reserved = set()
     last_error = AssistantError("AI_UNAVAILABLE")
     for attempt, (index, config) in enumerate(attempts, 1):
         started = time.monotonic()
+        remaining = deadline - started
+        if remaining <= 0:
+            last_error = AssistantError("AI_TIMEOUT")
+            break
+        current_family = family(config)
+        if current_family not in family_deadlines:
+            has_alternative = any(family(other) != current_family for _, other in attempts[attempt:])
+            family_deadlines[current_family] = started + remaining * .7 if has_alternative else deadline
+        available = family_deadlines[current_family] - started
+        if available <= 0:
+            continue
         next_config = attempts[attempt][1].get("taskConfigId") if attempt < len(attempts) else None
         error = None
         try:
@@ -97,10 +134,20 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
                 raise AssistantError("AI_PROVIDER_ERROR")
             if config.get("isAvailable") is False:
                 raise AssistantError("AI_UNAVAILABLE")
-            remaining = deadline - started
-            if remaining <= 0:
-                raise AssistantError("AI_TIMEOUT")
-            timeout = min(float(config.get("timeoutSeconds") or 30), remaining / (len(attempts) - attempt + 1))
+            # Share a model's window across its keys, rather than dividing every
+            # LLM call into increasingly unusable slices as more keys are added.
+            # A different provider/model retains its own fallback window.
+            timeout = min(float(config.get("timeoutSeconds") or 30), available)
+            # With no independent model left, allow one different credential to
+            # recover a stalled call. Reserve once per family, never divide by
+            # the number of configured keys or start an unusably short retry.
+            later = [other for _, other in attempts[attempt:]]
+            if (current_family not in key_retry_reserved
+                    and not any(family(other) != current_family for other in later)
+                    and any(other.get("apiKey") != config.get("apiKey") for other in later)
+                    and available * .3 >= MIN_KEY_RETRY_SECONDS):
+                timeout = min(timeout, available * .7)
+                key_retry_reserved.add(current_family)
             async with asyncio.timeout(timeout):
                 result = await invoke(copy.deepcopy(config))
         except AssistantError as exc:

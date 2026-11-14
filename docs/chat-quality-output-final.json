@@ -1,0 +1,50 @@
+{
+  "mode": "final_output_pipeline_in_process",
+  "scope": "Three synthetic cases use the configured real model; the all-unavailable lookup uses a deterministic response with zero model calls. No business tools or mutations executed. Bounded checks, not semantic/naturalness certification.",
+  "provider": "groq",
+  "model": "openai/gpt-oss-120b",
+  "results": [
+    {
+      "case": "vehicle_features",
+      "content": "VinFast VF 9 là xe điện 7 chỗ, được trang bị công nghệ Camera 360, hệ thống phanh ABS và Cruise Control để hỗ trợ lái an toàn và thoải mái.",
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_invented_adas": true,
+        "no_fake_sources": true
+      },
+      "passed": true,
+      "providerCalls": 1,
+      "seconds": 10.672
+    },
+    {
+      "case": "missing_range",
+      "error": "AI_TIMEOUT",
+      "passed": false,
+      "providerCalls": 2,
+      "seconds": 22.015
+    },
+    {
+      "case": "pending_payment",
+      "error": "AI_TIMEOUT",
+      "passed": false,
+      "providerCalls": 2,
+      "seconds": 22.016
+    },
+    {
+      "case": "catalog_outage",
+      "content": "Mình đang bị gián đoạn khi tra cứu nên chưa thể kết luận kết quả. Yêu cầu của bạn vẫn còn trong cuộc trò chuyện; bạn thử lại sau một chút hoặc nhờ nhân viên hỗ trợ nhé.",
+      "checks": {
+        "nonempty": true,
+        "vietnamese_opening": true,
+        "no_false_unavailability": true,
+        "lookup_failure_disclosed": true,
+        "no_fake_sources": true,
+        "no_model_for_failed_lookup": true
+      },
+      "passed": true,
+      "providerCalls": 0,
+      "seconds": 0.0
+    }
+  ]
+}
