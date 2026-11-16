@@ -14,8 +14,9 @@ logger = logging.getLogger(__name__)
 
 
 class AssistantError(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, *, retry_after_seconds: float | None = None):
         self.code = code
+        self.retry_after_seconds = retry_after_seconds
         super().__init__(code)
 
 
@@ -41,6 +42,10 @@ def response_error(response: httpx.Response) -> str:
     if response.status_code == 400 and len(response.content) <= 16000:
         try:
             error = response.json().get("error", {})
+            if error.get("code") == "tool_use_failed":
+                # Sampling-dependent hallucinated tool call; another key may generate
+                # a valid call, and AgentService already recovered a usable final answer.
+                return "AI_INVALID_RESPONSE"
             reasons = {d.get("reason") for d in error.get("details", []) if isinstance(d, dict)}
             if (reasons & {"API_KEY_INVALID", "API_KEY_EXPIRED", "API_KEY_SERVICE_BLOCKED"}
                     or error.get("code") == "invalid_api_key" or error.get("status") == "UNAUTHENTICATED"):
@@ -78,7 +83,8 @@ def ordered_configs(runtime):
                                           c.get("taskConfigId", 0)))
 
 
-async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failure=False, budget_seconds=22):
+async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failure=False, budget_seconds=22,
+                          minimum_attempt_seconds=0):
     configs = ordered_configs(runtime)
     attempts = []
     for index, config in enumerate(configs):
@@ -100,7 +106,9 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
             remaining = deadline - started
             if remaining <= 0:
                 raise AssistantError("AI_TIMEOUT")
-            timeout = min(float(config.get("timeoutSeconds") or 30), remaining / (len(attempts) - attempt + 1))
+            fair_slice = remaining / (len(attempts) - attempt + 1)
+            timeout = min(float(config.get("timeoutSeconds") or 30), remaining,
+                          max(minimum_attempt_seconds, fair_slice))
             async with asyncio.timeout(timeout):
                 result = await invoke(copy.deepcopy(config))
         except AssistantError as exc:

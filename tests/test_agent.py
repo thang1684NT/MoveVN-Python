@@ -98,5 +98,6 @@ def test_step_schema_refuses_extra_identity_and_excessive_calls():
 
 def test_tool_support_is_required_and_admin_key_has_no_environment_fallback():
     for cfg in ({"supportsTools": False}, {"apiKey": ""}, {"provider": "unsupported"}):
-        with pytest.raises(AssistantError, match="AI_UNAVAILABLE"):
+        expected = "AI_TOOLS_UNSUPPORTED" if cfg.get("supportsTools") is False else "AI_UNAVAILABLE"
+        with pytest.raises(AssistantError, match=expected):
             asyncio.run(service(lambda _: pytest.fail("must not contact provider"), **cfg).step(request()))

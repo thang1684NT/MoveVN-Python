@@ -2,14 +2,19 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 
 import asyncpg
 
 from app.schemas.assistant import RetrievalHit
 from app.services.vehicle_ai_utils import get_db_dsn
 from app.services.vehicle_embedding_service import VehicleEmbeddingService
+from app.services.policy_query import policy_terms
 
 logger = logging.getLogger(__name__)
+
+EMBED_CACHE_MAX = 256
+EMBED_CACHE_TTL_SECONDS = 6 * 3600
 
 
 def chunks(content):
@@ -27,20 +32,69 @@ def chunks(content):
 
 
 class PolicyIndexService:
+    # Class-level state: the API constructs one instance per request, so any cache
+    # must live on the class. Embeddings are deterministic per query, so caching
+    # them skips the external embedding API for repeated policy questions while
+    # the DB vector search still runs against current chunks on every call.
+    _embedding_cache: dict = {}
+    _pool = None
+    _pool_lock: asyncio.Lock | None = None
+
     def __init__(self, embedding=None):
         self.embedding = embedding or VehicleEmbeddingService()
 
-    async def retrieve(self, query, limit):
+    async def _embed_cached(self, query):
+        key = hashlib.sha256(re.sub(r"\s+", " ", query.strip().lower()).encode()).hexdigest()
+        cached = self._embedding_cache.get(key)
+        if cached and time.monotonic() - cached[1] < EMBED_CACHE_TTL_SECONDS:
+            # Touch the entry so the dict insertion order acts as an LRU queue.
+            self._embedding_cache.pop(key, None)
+            self._embedding_cache[key] = cached
+            return cached[0]
+        embedded = await self.embedding.embed(query)
+        self._embedding_cache[key] = (embedded, time.monotonic())
+        while len(self._embedding_cache) > EMBED_CACHE_MAX:
+            self._embedding_cache.pop(next(iter(self._embedding_cache)), None)
+        return embedded
+
+    @classmethod
+    async def _acquire_connection(cls):
         dsn, error = get_db_dsn()
         if error:
             raise RuntimeError("AI_RETRIEVAL_UNAVAILABLE")
-        connection = await asyncpg.connect(dsn)
         try:
-            terms = [word for word in re.findall(r"\w+", query.lower()) if len(word) > 1][:20]
+            if cls._pool_lock is None:
+                cls._pool_lock = asyncio.Lock()
+            async with cls._pool_lock:
+                if cls._pool is None or cls._pool.is_closing():
+                    cls._pool = await asyncpg.create_pool(
+                        dsn, min_size=1, max_size=4, timeout=5,
+                        max_inactive_connection_lifetime=120)
+                pool = cls._pool
+            try:
+                connection = await asyncio.wait_for(pool.acquire(), timeout=5)
+            except asyncio.TimeoutError:
+                connection = await asyncpg.connect(dsn)
+                return None, connection
+            return pool, connection
+        except Exception as exc:
+            logger.info("Policy DB pool unavailable type=%s", type(exc).__name__)
+            return None, await asyncpg.connect(dsn)
+
+    @staticmethod
+    async def _release(pool, connection):
+        if pool is None:
+            await connection.close()
+        else:
+            await pool.release(connection)
+
+    async def retrieve(self, query, limit):
+        pool, connection = await self._acquire_connection()
+        try:
+            terms = policy_terms(query)
             rows = await connection.fetch('SELECT id, version, title, content FROM "CmsPages" WHERE is_active = true')
             from app.services.assistant_service import AssistantService
             normalize = AssistantService._normalize
-            terms = [normalize(t) for t in terms if normalize(t) not in {"toi", "ban", "can", "gi", "co", "va", "la", "cho"}]
             candidates = {}
             for row in rows:
                 for excerpt in chunks(row["content"]):
@@ -50,7 +104,7 @@ class PolicyIndexService:
             mode = "keyword"
             try:
                 async with asyncio.timeout(5):
-                    embedded = await self.embedding.embed(query)
+                    embedded = await self._embed_cached(query)
                     if embedded.model.startswith("local-hash"):
                         raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
                     vector = "[" + ",".join(map(str, embedded.embedding)) + "]"
@@ -73,13 +127,10 @@ class PolicyIndexService:
             logger.info("Policy retrieval mode=%s hits=%d", mode, len(selected))
             return [RetrievalHit(id=k[0], version=k[1], excerpt=k[2]) for k in selected]
         finally:
-            await connection.close()
+            await self._release(pool, connection)
 
     async def sync(self, after_id=0):
-        dsn, error = get_db_dsn()
-        if error:
-            raise RuntimeError("AI_RETRIEVAL_UNAVAILABLE")
-        connection = await asyncpg.connect(dsn)
+        pool, connection = await self._acquire_connection()
         try:
             rows = await connection.fetch('SELECT id,version,content FROM "CmsPages" WHERE id>$1 AND is_active ORDER BY id LIMIT 1', after_id)
             for row in rows:
@@ -102,4 +153,4 @@ class PolicyIndexService:
             await connection.execute('DELETE FROM assistant_policy_chunks c WHERE NOT EXISTS (SELECT 1 FROM "CmsPages" p WHERE p.id=c.page_id AND p.is_active AND p.version=c.version)')
             return {"nextId": rows[-1]["id"] if rows else None}
         finally:
-            await connection.close()
+            await self._release(pool, connection)

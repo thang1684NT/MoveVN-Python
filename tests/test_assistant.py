@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.assistant import router, service
 from app.core.config import Settings, get_settings
-from app.schemas.assistant import CompletionRequest, PlanRequest, RetrievalRequest
+from app.schemas.assistant import CompletionRequest, PlanRequest, RetrievalRequest, Verification
 from app.services.ai_provider_service import AiProviderService, ChatCompletionResult
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.ai_model_test_service import AiModelTestService
@@ -145,11 +145,11 @@ def test_completion_context_is_bounded_but_keeps_latest_question_and_source_iden
     context = json.loads(provider.chat_completion_result.call_args.kwargs["messages"][1]["content"])
     assert len(context["history"]) >= 1
     assert context["history"][-1]["content"].startswith("latest-question-")
-    # History/excerpts are truncated so Groq never hits 413.
-    assert context["history"][-1]["content"] == history[-1]["content"][:2000]
+    # Preserve the complete latest input and policy qualifiers; drop older evidence.
+    assert context["history"][-1]["content"] == history[-1]["content"]
     assert context["sources"][0]["id"] == 1
     assert context["sources"][0]["version"] == 2
-    assert len(context["sources"][0]["excerpt"]) == 1000
+    assert len(context["sources"][0]["excerpt"]) == 4000
     assert len(json.dumps(context, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) <= 12000
 
 
@@ -247,6 +247,7 @@ def test_routes_require_internal_key(path):
 
 def test_http_contract_matches_csharp_camelcase():
     assistant, provider = make_service({"query": "rental policy", "tools": []})
+    assistant.verify = AsyncMock(return_value=Verification(supported=True, reasonCode="SUPPORTED"))
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[service] = lambda: assistant

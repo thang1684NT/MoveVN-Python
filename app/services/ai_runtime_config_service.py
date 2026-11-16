@@ -13,8 +13,11 @@ _runtime_config_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 class AiRuntimeConfigService:
+    def __init__(self, settings=None):
+        self.settings = settings
+
     async def get(self, task_code: str, *, use_cache: bool = True) -> dict[str, Any] | None:
-        settings = get_settings()
+        settings = self.settings or get_settings()
         if not settings.ai_runtime_config_base_url:
             return None
 

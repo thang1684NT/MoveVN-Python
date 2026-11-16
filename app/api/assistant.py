@@ -3,7 +3,8 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.security import verify_internal_api_key
-from app.schemas.assistant import Completion, CompletionRequest, Plan, PlanRequest, RetrievalHit, RetrievalRequest
+from app.schemas.assistant import (Completion, CompletionRequest, Plan, PlanRequest, RetrievalHit,
+                                   RetrievalRequest, Verification, VerificationRequest)
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.policy_index_service import PolicyIndexService
 from app.schemas.rental_nlu import Understanding, UnderstandingRequest
@@ -47,7 +48,7 @@ async def understand(request: UnderstandingRequest, nlu: RentalNluService = Depe
 def error_response(exc: AssistantError) -> HTTPException:
     # Never log questions, keys, provider bodies or private tool results.
     logger.warning("Assistant request failed: %s", exc.code)
-    status = {"AI_UNAVAILABLE": 503, "AI_INVALID_KEY": 502, "AI_INPUT_TOO_LARGE": 502,
+    status = {"AI_UNAVAILABLE": 503, "AI_TOOLS_UNSUPPORTED": 503, "AI_INVALID_KEY": 502, "AI_INPUT_TOO_LARGE": 502,
               "AI_RATE_LIMITED": 429, "AI_TIMEOUT": 504}.get(exc.code, 502)
     return HTTPException(status_code=status, detail=exc.code)
 
@@ -84,5 +85,13 @@ async def index_policies(after_id: int = 0):
 async def complete(request: CompletionRequest, assistant: AssistantService = Depends(service)) -> Completion:
     try:
         return await assistant.complete(request)
+    except AssistantError as exc:
+        raise error_response(exc) from exc
+
+
+@router.post("/verify", response_model=Verification)
+async def verify(request: VerificationRequest, assistant: AssistantService = Depends(service)) -> Verification:
+    try:
+        return await assistant.verify(request)
     except AssistantError as exc:
         raise error_response(exc) from exc
