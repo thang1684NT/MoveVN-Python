@@ -47,6 +47,21 @@ class ChatCompletionResult:
     content: str | None
     error: str | None = None
     error_code: str | None = None
+    retry_after_seconds: float | None = None
+
+
+def rate_limit_delay(response: httpx.Response) -> float | None:
+    """Safe scheduling metadata only; never copies a provider body or credential."""
+    if response.status_code != 429:
+        return None
+    raw = response.headers.get("retry-after") or response.headers.get("x-ratelimit-reset-tokens")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        parts = re.findall(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)", raw)
+        return sum(float(value) * {"h": 3600, "m": 60, "s": 1, "ms": .001}[unit] for value, unit in parts) if parts else None
 
 
 class AiProviderService:
@@ -90,6 +105,7 @@ class AiProviderService:
         api_key: str | None = None,
         base_url: str | None = None,
         retry_rate_limit: bool = True,
+        reasoning_effort: str | None = None,
     ) -> ChatCompletionResult:
         settings = get_settings()
         provider_key = provider.lower()
@@ -131,6 +147,9 @@ class AiProviderService:
                     payload["max_tokens" if provider_key == "openrouter" else "max_completion_tokens"] = max_tokens
                 if top_p is not None:
                     payload["top_p"] = top_p
+                if reasoning_effort is not None and provider_key == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                    payload["reasoning_effort"] = reasoning_effort
+                    payload["include_reasoning"] = False
                 if stop_sequences:
                     payload["stop"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
                 response = await _post_chat(
@@ -145,7 +164,8 @@ class AiProviderService:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
             code = response_error(exc.response)
-            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}", code)
+            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}", code,
+                                        retry_after_seconds=rate_limit_delay(exc.response))
         except httpx.TimeoutException:
             return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:

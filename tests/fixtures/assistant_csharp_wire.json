@@ -1,0 +1,942 @@
+{
+  "plan": {
+    "taskCode": "vehicle_chatbot",
+    "history": [
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d551cdda-b38c-40d4-858d-b74d83158840",
+        "receivedAt": "2026-11-11T03:40:02.5261333Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "b165cdf2-387d-4fc6-a586-5e666d5e3f81",
+        "receivedAt": "2026-11-11T03:40:02.5261367Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d2479706-80e0-40d6-8cc6-2e6fd9e47b7a",
+        "receivedAt": "2026-11-11T03:40:02.5261401Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "70c21672-755e-4f24-9e52-e2d4b9ea1dcb",
+        "receivedAt": "2026-11-11T03:40:02.5261434Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "7ec59ac4-afa1-4b3b-ba17-4bc97e26cae1",
+        "receivedAt": "2026-11-11T03:40:02.5261465Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "10a6c8b0-a476-4d82-be66-a2313b2a3dbe",
+        "receivedAt": "2026-11-11T03:40:02.5261573Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "6ab8e286-ff80-4008-ae21-bd2cd895da65",
+        "receivedAt": "2026-11-11T03:40:02.5261604Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "006cc0c9-4137-45b8-9b37-dd093775a086",
+        "receivedAt": "2026-11-11T03:40:02.5261649Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "2c08aec8-5db2-48f1-8e2f-ca848d89ab8a",
+        "receivedAt": "2026-11-11T03:40:02.526169Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "3287cf73-c7f6-4f24-822e-94c7abf32224",
+        "receivedAt": "2026-11-11T03:40:02.5261757Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "What documents do I need?",
+        "messageId": null,
+        "receivedAt": null,
+        "references": null,
+        "rentalPeriod": null
+      }
+    ],
+    "state": {
+      "activeFilters": {},
+      "shownVehicles": [],
+      "focusVehicleId": null,
+      "lastIntent": null,
+      "replyLocale": "en",
+      "memory": {
+        "topic": null,
+        "pendingQuestion": null,
+        "sourceMessageId": null
+      },
+      "slotEvidence": {},
+      "inferredCandidates": {},
+      "stateSchemaVersion": 3
+    },
+    "replyLocale": "en"
+  },
+  "complete": {
+    "taskCode": "vehicle_chatbot",
+    "history": [
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d551cdda-b38c-40d4-858d-b74d83158840",
+        "receivedAt": "2026-11-11T03:40:02.5261333Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "b165cdf2-387d-4fc6-a586-5e666d5e3f81",
+        "receivedAt": "2026-11-11T03:40:02.5261367Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d2479706-80e0-40d6-8cc6-2e6fd9e47b7a",
+        "receivedAt": "2026-11-11T03:40:02.5261401Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "70c21672-755e-4f24-9e52-e2d4b9ea1dcb",
+        "receivedAt": "2026-11-11T03:40:02.5261434Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "7ec59ac4-afa1-4b3b-ba17-4bc97e26cae1",
+        "receivedAt": "2026-11-11T03:40:02.5261465Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "10a6c8b0-a476-4d82-be66-a2313b2a3dbe",
+        "receivedAt": "2026-11-11T03:40:02.5261573Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "6ab8e286-ff80-4008-ae21-bd2cd895da65",
+        "receivedAt": "2026-11-11T03:40:02.5261604Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "006cc0c9-4137-45b8-9b37-dd093775a086",
+        "receivedAt": "2026-11-11T03:40:02.5261649Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "2c08aec8-5db2-48f1-8e2f-ca848d89ab8a",
+        "receivedAt": "2026-11-11T03:40:02.526169Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "3287cf73-c7f6-4f24-822e-94c7abf32224",
+        "receivedAt": "2026-11-11T03:40:02.5261757Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "What documents do I need?",
+        "messageId": null,
+        "receivedAt": null,
+        "references": null,
+        "rentalPeriod": null
+      }
+    ],
+    "sources": [
+      {
+        "id": 1,
+        "version": 2,
+        "title": "Rental policy",
+        "slug": "rental-policy",
+        "excerpt": "Read the policy.",
+        "policyKey": "rental",
+        "policyScope": "customer",
+        "effectiveFromUtc": "2026-11-11T03:40:02.526343Z",
+        "effectiveToUtc": null,
+        "supersedesPageId": 3,
+        "contentHash": "fixture-hash",
+        "chunkId": "1:0",
+        "retrievedAt": "2026-11-11T03:40:02.5263447Z"
+      }
+    ],
+    "toolResults": [],
+    "state": {
+      "activeFilters": {},
+      "shownVehicles": [],
+      "focusVehicleId": null,
+      "lastIntent": null,
+      "replyLocale": "en",
+      "memory": {
+        "topic": null,
+        "pendingQuestion": null,
+        "sourceMessageId": null
+      },
+      "slotEvidence": {},
+      "inferredCandidates": {},
+      "stateSchemaVersion": 3
+    },
+    "replyLocale": "en"
+  },
+  "step": {
+    "now": "2026-11-11T03:40:02.5451700\u002B00:00",
+    "userRole": "Customer",
+    "state": {
+      "activeFilters": {},
+      "shownVehicles": [],
+      "focusVehicleId": null,
+      "lastIntent": null,
+      "replyLocale": "en",
+      "memory": {
+        "topic": null,
+        "pendingQuestion": null,
+        "sourceMessageId": null
+      },
+      "slotEvidence": {},
+      "inferredCandidates": {},
+      "stateSchemaVersion": 3
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "006cc0c9-4137-45b8-9b37-dd093775a086",
+        "receivedAt": "2026-11-11T03:40:02.5261649Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "2c08aec8-5db2-48f1-8e2f-ca848d89ab8a",
+        "receivedAt": "2026-11-11T03:40:02.526169Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "3287cf73-c7f6-4f24-822e-94c7abf32224",
+        "receivedAt": "2026-11-11T03:40:02.5261757Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "What documents do I need?",
+        "messageId": null,
+        "receivedAt": null,
+        "references": null,
+        "rentalPeriod": null
+      }
+    ],
+    "scratchpad": [],
+    "tools": [],
+    "iteration": 1,
+    "forceFinal": true,
+    "groundingKeys": [],
+    "replyLocale": "en",
+    "repairFeedback": {
+      "reasonCode": "UNGROUNDED_OUTPUT",
+      "rejectedKeys": [
+        "missing"
+      ],
+      "instruction": "Use supplied facts."
+    }
+  },
+  "retrieve": {
+    "query": "documents giay to",
+    "limit": 6,
+    "documents": [
+      {
+        "id": 1,
+        "version": 2,
+        "title": "Rental policy",
+        "content": "Read the policy.",
+        "policyKey": "rental",
+        "policyScope": "customer",
+        "effectiveFromUtc": "2026-11-11T03:40:02.526343Z",
+        "effectiveToUtc": null,
+        "supersedesPageId": 3,
+        "contentHash": "fixture-hash",
+        "chunkId": "1:0"
+      }
+    ],
+    "replyLocale": "en"
+  },
+  "verify": {
+    "content": "Read the policy.",
+    "sources": [
+      {
+        "id": 1,
+        "version": 2,
+        "title": "Rental policy",
+        "slug": "rental-policy",
+        "excerpt": "Read the policy.",
+        "policyKey": "rental",
+        "policyScope": "customer",
+        "effectiveFromUtc": "2026-11-11T03:40:02.526343Z",
+        "effectiveToUtc": null,
+        "supersedesPageId": 3,
+        "contentHash": "fixture-hash",
+        "chunkId": "1:0",
+        "retrievedAt": "2026-11-11T03:40:02.5263447Z"
+      }
+    ],
+    "replyLocale": "en"
+  },
+  "understand": {
+    "history": [
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d551cdda-b38c-40d4-858d-b74d83158840",
+        "receivedAt": "2026-11-11T03:40:02.5261333Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "b165cdf2-387d-4fc6-a586-5e666d5e3f81",
+        "receivedAt": "2026-11-11T03:40:02.5261367Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "d2479706-80e0-40d6-8cc6-2e6fd9e47b7a",
+        "receivedAt": "2026-11-11T03:40:02.5261401Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "70c21672-755e-4f24-9e52-e2d4b9ea1dcb",
+        "receivedAt": "2026-11-11T03:40:02.5261434Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "7ec59ac4-afa1-4b3b-ba17-4bc97e26cae1",
+        "receivedAt": "2026-11-11T03:40:02.5261465Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "10a6c8b0-a476-4d82-be66-a2313b2a3dbe",
+        "receivedAt": "2026-11-11T03:40:02.5261573Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "6ab8e286-ff80-4008-ae21-bd2cd895da65",
+        "receivedAt": "2026-11-11T03:40:02.5261604Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "006cc0c9-4137-45b8-9b37-dd093775a086",
+        "receivedAt": "2026-11-11T03:40:02.5261649Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "2c08aec8-5db2-48f1-8e2f-ca848d89ab8a",
+        "receivedAt": "2026-11-11T03:40:02.526169Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Find a car",
+        "messageId": "3287cf73-c7f6-4f24-822e-94c7abf32224",
+        "receivedAt": "2026-11-11T03:40:02.5261757Z",
+        "references": null,
+        "rentalPeriod": null
+      },
+      {
+        "role": "assistant",
+        "content": "Here are cars",
+        "messageId": null,
+        "receivedAt": null,
+        "references": [
+          {
+            "id": 1
+          }
+        ],
+        "rentalPeriod": {
+          "startAt": "2027-11-14",
+          "endAt": "2027-11-16"
+        }
+      },
+      {
+        "role": "user",
+        "content": "What documents do I need?",
+        "messageId": null,
+        "receivedAt": null,
+        "references": null,
+        "rentalPeriod": null
+      }
+    ],
+    "current_date": "2026-11-11",
+    "replyLocale": "en",
+    "memory": {
+      "topic": null,
+      "pendingQuestion": null,
+      "sourceMessageId": null
+    },
+    "state": {},
+    "shown_cars": [],
+    "focus_car_id": null
+  }
+}

@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -11,11 +11,17 @@ class AssistantModel(BaseModel):
 class HistoryItem(AssistantModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=64000)
+    message_id: str | None = Field(default=None, max_length=64)
+    received_at: str | None = Field(default=None, max_length=64)
+    references: list[dict[str, Any]] | dict[str, Any] | None = None
+    rental_period: dict[str, Any] | None = None
 
 
 class PlanRequest(AssistantModel):
     task_code: Literal["vehicle_chatbot"] = "vehicle_chatbot"
     history: list[HistoryItem] = Field(min_length=1, max_length=21)
+    state: dict[str, Any] | None = None
+    reply_locale: Literal["vi", "en"] = "vi"
 
 
 class ToolCall(AssistantModel):
@@ -47,7 +53,17 @@ class Plan(AssistantModel):
         return value
 
 
-class PolicyDocument(AssistantModel):
+class PolicyMetadata(AssistantModel):
+    policy_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    policy_scope: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    effective_from_utc: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    effective_to_utc: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    supersedes_page_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    content_hash: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    chunk_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class PolicyDocument(PolicyMetadata):
     id: int
     version: int
     title: str
@@ -59,6 +75,7 @@ class RetrievalRequest(AssistantModel):
     limit: int = Field(default=6, ge=1, le=6)
     documents: list[PolicyDocument] = Field(default_factory=list)
     indexed: bool = False
+    reply_locale: Literal["vi", "en"] = "vi"
 
 
 class SourceReference(AssistantModel):
@@ -66,13 +83,14 @@ class SourceReference(AssistantModel):
     version: int
 
 
-class RetrievalHit(SourceReference):
+class RetrievalHit(SourceReference, PolicyMetadata):
     excerpt: str = Field(min_length=1, max_length=4000)
 
 
 class Source(RetrievalHit):
     title: str
     slug: str
+    retrieved_at: str | None = None
 
 
 class ToolResult(AssistantModel):
@@ -89,6 +107,8 @@ class Completion(AssistantModel):
     content: str = Field(min_length=1, max_length=8000)
     sources: list[SourceReference] = Field(max_length=6)
     suggest_handoff: bool
+    _policy_verified: bool = PrivateAttr(default=False)
+    _safe_refusal: bool = PrivateAttr(default=False)
 
     @field_validator("content")
     @classmethod
@@ -96,6 +116,23 @@ class Completion(AssistantModel):
         if not value.strip():
             raise ValueError("Content is blank")
         return value.strip()
+
+
+class VerificationRequest(AssistantModel):
+    content: str = Field(min_length=1, max_length=8000)
+    sources: list[Source] = Field(max_length=6)
+    reply_locale: Literal["vi", "en"] = "vi"
+
+
+class Verification(AssistantModel):
+    supported: bool
+    reason_code: Literal["SUPPORTED", "UNSUPPORTED", "NO_EVIDENCE", "POLICY_CONFLICT"]
+
+    @model_validator(mode="after")
+    def consistent_verdict(self):
+        if self.supported != (self.reason_code == "SUPPORTED"):
+            raise ValueError("Verification verdict and reason must agree")
+        return self
 
 
 class AgentCall(AssistantModel):
@@ -117,6 +154,12 @@ class ScratchEntry(AssistantModel):
     result: dict[str, Any]
 
 
+class RepairFeedback(AssistantModel):
+    reason_code: str = Field(min_length=1, max_length=100)
+    rejected_keys: list[str] = Field(default_factory=list, max_length=500)
+    instruction: str | None = Field(default=None, max_length=1000)
+
+
 class StepRequest(AssistantModel):
     now: str = Field(max_length=40)
     user_role: Literal["Customer", "Provider", "Owner", "Staff", "Admin"]
@@ -127,6 +170,8 @@ class StepRequest(AssistantModel):
     iteration: int = Field(ge=1, le=6)
     force_final: bool = False
     grounding_keys: list[str] = Field(default_factory=list, max_length=500)
+    reply_locale: Literal["vi", "en"] = "vi"
+    repair_feedback: RepairFeedback | None = None
 
 
 class AgentStep(AssistantModel):
