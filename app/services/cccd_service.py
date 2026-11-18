@@ -105,14 +105,14 @@ class CccdService:
             )
 
         raw_texts = [line.text for line in lines]
-        logger.info("OCR text lines: %s", raw_texts)
+        logger.info("OCR processed national ID image; detected %d text lines.", len(raw_texts))
 
         extracted = self._extract_fields(lines)
         ocr_confidence = round(sum(line.confidence for line in lines) / len(lines), 3)
 
         if not extracted.national_id:
             flags.append("NATIONAL_ID_NOT_FOUND")
-            logger.warning("National ID not found in OCR text. Joined text: %s", "\n".join(raw_texts))
+            logger.warning("National ID number was not found in OCR output.")
         if not extracted.full_name:
             flags.append("FULL_NAME_NOT_FOUND")
         if not extracted.date_of_birth:
