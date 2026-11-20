@@ -1,10 +1,6 @@
-from typing import Annotated, Any, Literal
-import math
-import re
-import unicodedata
-from typing_extensions import TypedDict
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -15,21 +11,22 @@ class AssistantModel(BaseModel):
 class HistoryItem(AssistantModel):
     role: Literal["user", "assistant"]
     content: str = Field(min_length=1, max_length=64000)
-    message_id: str | None = Field(default=None, max_length=80)
-    received_at: str | None = Field(default=None, max_length=40)
-    references: list[dict[str, Any]] | None = Field(default=None, max_length=12)
-    rental_period: dict[str, str | None] | None = None
+    message_id: str | None = Field(default=None, max_length=64)
+    received_at: str | None = Field(default=None, max_length=64)
+    references: list[dict[str, Any]] | dict[str, Any] | None = None
+    rental_period: dict[str, Any] | None = None
 
 
 class PlanRequest(AssistantModel):
     task_code: Literal["vehicle_chatbot"] = "vehicle_chatbot"
-    history: list[HistoryItem] = Field(min_length=1, max_length=81)
+    history: list[HistoryItem] = Field(min_length=1, max_length=21)
     state: dict[str, Any] | None = None
+    reply_locale: Literal["vi", "en"] = "vi"
 
 
 class ToolCall(AssistantModel):
     name: Literal["vehicles.search", "vehicles.detail", "vehicles.reviews", "promotions.list", "bookings.mine", "bookings.detail", "bookings.cancellationQuote"]
-    arguments: dict[str, Any] = Field(description="Tool arguments only. Omit unknown optional filters/nulls. For search, use fuelType=Gasoline|Diesel|Electric|Hybrid and transmission=Automatic|Manual|CVT|DCT for explicit vehicle attributes; keyword is a catalog name/location, never an attribute. Money is numeric VND, ID/page is an integer, seatCount is a digit string.")
+    arguments: dict[str, Any]
 
     @model_validator(mode="after")
     def allowed_arguments(self):
@@ -40,103 +37,30 @@ class ToolCall(AssistantModel):
         }.get(self.name, {"id"})
         if self.arguments.keys() - allowed:
             raise ValueError("Unsupported tool arguments")
-        # Optional nulls mean no read-filter, not a state clear operation. Never
-        # forward them to the strict C# tool contract as malformed parameters.
-        self.arguments = {key: value.strip() if isinstance(value, str) else value
-                          for key, value in self.arguments.items() if value is not None and value != ""}
-        self.arguments = {key: value for key, value in self.arguments.items() if value != ""}
-        if self.name == "vehicles.search":
-            aliases = {
-                "transmission": {"automatic": "Automatic", "auto": "Automatic", "at": "Automatic", "so tu dong": "Automatic",
-                                 "manual": "Manual", "mt": "Manual", "so san": "Manual", "cvt": "CVT", "dct": "DCT"},
-                "fuelType": {"gasoline": "Gasoline", "gas": "Gasoline", "petrol": "Gasoline", "xang": "Gasoline",
-                             "diesel": "Diesel", "dau": "Diesel", "electric": "Electric", "dien": "Electric", "hybrid": "Hybrid"},
-            }
-            for key, mapping in aliases.items():
-                if key not in self.arguments:
-                    continue
-                raw = self.arguments[key]
-                if not isinstance(raw, str):
-                    raise ValueError("Invalid catalog code")
-                normalized = "".join(char for char in unicodedata.normalize("NFD", raw.lower().replace("đ", "d")) if unicodedata.category(char) != "Mn")
-                codes = [mapping.get(code.strip()) for code in normalized.split(",")]
-                if not all(codes):
-                    raise ValueError("Unsupported catalog code")
-                self.arguments[key] = ",".join(dict.fromkeys(codes))
-            if "seatCount" in self.arguments:
-                seats = self.arguments["seatCount"]
-                if type(seats) is int:
-                    seats = str(seats)
-                if not isinstance(seats, str) or not re.fullmatch(r"(?:>=)?\d{1,2}", seats) or not 1 <= int(seats.removeprefix(">=")) <= 50:
-                    raise ValueError("Invalid seat count")
-                self.arguments["seatCount"] = seats
-            for key in ("priceFrom", "priceTo", "dailyPriceTo"):
-                if key in self.arguments and (type(self.arguments[key]) not in (int, float) or not math.isfinite(self.arguments[key]) or not 0 <= self.arguments[key] <= 1000000000):
-                    raise ValueError("Invalid money")
-            for key in ("keyword", "province", "type", "sortBy", "startDate", "endDate"):
-                if key in self.arguments and (not isinstance(self.arguments[key], str) or len(self.arguments[key]) > (2000 if key == "keyword" else 200)):
-                    raise ValueError("Invalid text argument")
-        for key in ("id", "page"):
-            if key in self.arguments:
-                value = self.arguments[key]
-                if isinstance(value, str) and value.isascii() and value.isdecimal():
-                    value = int(value)
-                if type(value) is not int or not 1 <= value <= (1000 if key == "page" else 9223372036854775807):
-                    raise ValueError("Invalid resource ID or page")
-                self.arguments[key] = value
-        if self.name not in {"vehicles.search", "bookings.mine", "promotions.list"} and "id" not in self.arguments:
-            raise ValueError("Resource ID is required")
         return self
-
-
-class RentalPeriod(TypedDict, total=False):
-    startAt: Annotated[str | None, Field(description="Known pickup day: YYYY-MM-DD when no clock was given; timezone-aware ISO8601 only for an explicit clock.")]
-    endAt: Annotated[str | None, Field(description="Known return day/time. Null if the user has not supplied it; never invent a duration.")]
-    startEvidence: Annotated[str | None, Field(description="Exact customer quote supplying pickup date AND clock when present. For 'ngày mai', compute CURRENT_DATE plus one day in startAt.")]
-    endEvidence: Annotated[str | None, Field(description="Exact customer quote supplying return date AND clock when present.")]
-    startTimeEvidence: Annotated[str | None, Field(description="Exact customer quote for the pickup clock, including an earlier user message if only the calendar day changed.")]
-    endTimeEvidence: Annotated[str | None, Field(description="Exact customer quote for the return clock, including an earlier user message if only the calendar day changed.")]
 
 
 class Plan(AssistantModel):
-    query: str = Field(default="", max_length=2000)
+    query: str = Field(min_length=1, max_length=2000)
     tools: list[ToolCall] = Field(max_length=3)
     policy_query: str | None = Field(default=None, min_length=1, max_length=2000)
-    intent: str | None = Field(default=None, max_length=80, pattern=r"^[A-Z][A-Z0-9_]*$", exclude_if=lambda v: v is None)
-    rental_period: RentalPeriod | None = Field(default=None, exclude_if=lambda v: v is None)
 
-    @field_validator("query", mode="before")
+    @field_validator("query")
     @classmethod
-    def empty_optional_keyword(cls, value):
-        return "" if value is None else value
-
-    @model_validator(mode="after")
-    def nonblank_query(self):
-        if not self.query.strip():
-            if self.policy_query:
-                self.query = self.policy_query
-            elif self.tools:
-                # Structured read-only tools already express the request. The
-                # fallback query is metadata and is not sent as a catalog keyword.
-                self.query = "xe" if any(tool.name.startswith("vehicles.") for tool in self.tools) else "tra cứu"
-            elif self.intent == "CLARIFICATION":
-                # An unresolved customer choice has no retrieval query yet.
-                # Backend asks one question without interpreting this as a fact.
-                self.query = "clarification"
-            else:
-                raise ValueError("Query is blank")
-        return self
+    def nonblank_query(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Query is blank")
+        return value
 
 
 class PolicyMetadata(AssistantModel):
-    policy_key: str | None = Field(default=None, max_length=120, exclude_if=lambda v: v is None)
-    policy_scope: str | None = Field(default=None, max_length=80, exclude_if=lambda v: v is None)
-    effective_from_utc: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    effective_to_utc: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    supersedes_page_id: int | None = Field(default=None, exclude_if=lambda v: v is None)
-    content_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    chunk_id: str | None = Field(default=None, exclude_if=lambda v: v is None)
-    retrieved_at: str | None = Field(default=None, exclude_if=lambda v: v is None)
+    policy_key: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    policy_scope: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    effective_from_utc: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    effective_to_utc: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    supersedes_page_id: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    content_hash: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    chunk_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class PolicyDocument(PolicyMetadata):
@@ -144,8 +68,6 @@ class PolicyDocument(PolicyMetadata):
     version: int
     title: str
     content: str
-    is_active: bool = True
-    status: str = "PUBLISHED"
 
 
 class RetrievalRequest(AssistantModel):
@@ -153,6 +75,7 @@ class RetrievalRequest(AssistantModel):
     limit: int = Field(default=6, ge=1, le=6)
     documents: list[PolicyDocument] = Field(default_factory=list)
     indexed: bool = False
+    reply_locale: Literal["vi", "en"] = "vi"
 
 
 class SourceReference(AssistantModel):
@@ -167,6 +90,7 @@ class RetrievalHit(SourceReference, PolicyMetadata):
 class Source(RetrievalHit):
     title: str
     slug: str
+    retrieved_at: str | None = None
 
 
 class ToolResult(AssistantModel):
@@ -183,6 +107,8 @@ class Completion(AssistantModel):
     content: str = Field(min_length=1, max_length=8000)
     sources: list[SourceReference] = Field(max_length=6)
     suggest_handoff: bool
+    _policy_verified: bool = PrivateAttr(default=False)
+    _safe_refusal: bool = PrivateAttr(default=False)
 
     @field_validator("content")
     @classmethod
@@ -192,19 +118,20 @@ class Completion(AssistantModel):
         return value.strip()
 
 
-class VerifyRequest(AssistantModel):
+class VerificationRequest(AssistantModel):
     content: str = Field(min_length=1, max_length=8000)
     sources: list[Source] = Field(max_length=6)
+    reply_locale: Literal["vi", "en"] = "vi"
 
 
-class VerifyResult(AssistantModel):
+class Verification(AssistantModel):
     supported: bool
-    reason_code: Literal["SUPPORTED", "UNSUPPORTED_CLAIM", "CONFLICTING_EVIDENCE", "NO_EVIDENCE"]
+    reason_code: Literal["SUPPORTED", "UNSUPPORTED", "NO_EVIDENCE", "POLICY_CONFLICT"]
 
     @model_validator(mode="after")
     def consistent_verdict(self):
         if self.supported != (self.reason_code == "SUPPORTED"):
-            raise ValueError("Supported verdict requires SUPPORTED reason only")
+            raise ValueError("Verification verdict and reason must agree")
         return self
 
 
@@ -227,16 +154,24 @@ class ScratchEntry(AssistantModel):
     result: dict[str, Any]
 
 
+class RepairFeedback(AssistantModel):
+    reason_code: str = Field(min_length=1, max_length=100)
+    rejected_keys: list[str] = Field(default_factory=list, max_length=500)
+    instruction: str | None = Field(default=None, max_length=1000)
+
+
 class StepRequest(AssistantModel):
     now: str = Field(max_length=40)
     user_role: Literal["Customer", "Provider", "Owner", "Staff", "Admin"]
     state: dict[str, Any]
-    messages: list[HistoryItem] = Field(min_length=1, max_length=81)
+    messages: list[HistoryItem] = Field(min_length=1, max_length=7)
     scratchpad: list[ScratchEntry] = Field(default_factory=list, max_length=30)
     tools: list[AgentToolSchema] = Field(max_length=30)
     iteration: int = Field(ge=1, le=6)
     force_final: bool = False
     grounding_keys: list[str] = Field(default_factory=list, max_length=500)
+    reply_locale: Literal["vi", "en"] = "vi"
+    repair_feedback: RepairFeedback | None = None
 
 
 class AgentStep(AssistantModel):

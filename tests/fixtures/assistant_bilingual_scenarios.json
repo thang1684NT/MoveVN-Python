@@ -1,0 +1,1679 @@
+{
+  "description": "30 paired synthetic VI/EN scenarios; fixtures are acceptance targets, not measured model results.",
+  "scenarios": [
+    {
+      "id": "browse_model",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Có Mazda 3 không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Do you have a Mazda 3?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_CARS",
+        "needs_clarification": false,
+        "entities.car_name": "Mazda 3"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "seat_patch",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "7 chỗ thì sao?"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000,
+          "seat_count": 5
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "What about a 7-seater?"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000,
+          "seat_count": 5
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.seat_count": 7,
+        "entities.start_date": "2026-12-06",
+        "entities.end_date": "2026-12-08",
+        "entities.transmission": "automatic",
+        "entities.max_price": 900000
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "daily_budget",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "Dưới 700k mỗi ngày"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "Under VND 700,000 per day"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.max_price": 700000,
+        "entities.start_date": "2026-12-06"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "seventh_reference",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Cho xem chiếc thứ bảy"
+          }
+        ],
+        "shown_cars": [
+          {
+            "car_id": 1,
+            "car_name": "Car 1",
+            "daily_price": 510000
+          },
+          {
+            "car_id": 2,
+            "car_name": "Car 2",
+            "daily_price": 520000
+          },
+          {
+            "car_id": 3,
+            "car_name": "Car 3",
+            "daily_price": 530000
+          },
+          {
+            "car_id": 4,
+            "car_name": "Car 4",
+            "daily_price": 540000
+          },
+          {
+            "car_id": 5,
+            "car_name": "Car 5",
+            "daily_price": 550000
+          },
+          {
+            "car_id": 6,
+            "car_name": "Car 6",
+            "daily_price": 560000
+          },
+          {
+            "car_id": 7,
+            "car_name": "Car 7",
+            "daily_price": 570000
+          },
+          {
+            "car_id": 8,
+            "car_name": "Car 8",
+            "daily_price": 580000
+          },
+          {
+            "car_id": 9,
+            "car_name": "Car 9",
+            "daily_price": 590000
+          },
+          {
+            "car_id": 10,
+            "car_name": "Car 10",
+            "daily_price": 600000
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Show me the seventh car"
+          }
+        ],
+        "shown_cars": [
+          {
+            "car_id": 1,
+            "car_name": "Car 1",
+            "daily_price": 510000
+          },
+          {
+            "car_id": 2,
+            "car_name": "Car 2",
+            "daily_price": 520000
+          },
+          {
+            "car_id": 3,
+            "car_name": "Car 3",
+            "daily_price": 530000
+          },
+          {
+            "car_id": 4,
+            "car_name": "Car 4",
+            "daily_price": 540000
+          },
+          {
+            "car_id": 5,
+            "car_name": "Car 5",
+            "daily_price": 550000
+          },
+          {
+            "car_id": 6,
+            "car_name": "Car 6",
+            "daily_price": 560000
+          },
+          {
+            "car_id": 7,
+            "car_name": "Car 7",
+            "daily_price": 570000
+          },
+          {
+            "car_id": 8,
+            "car_name": "Car 8",
+            "daily_price": 580000
+          },
+          {
+            "car_id": 9,
+            "car_name": "Car 9",
+            "daily_price": 590000
+          },
+          {
+            "car_id": 10,
+            "car_name": "Car 10",
+            "daily_price": 600000
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.car_id": 7,
+        "action": "GET_CAR_DETAILS"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "focused_reference",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe đó có số tự động không?"
+          }
+        ],
+        "shown_cars": [
+          {
+            "car_id": 1,
+            "car_name": "Car 1",
+            "daily_price": 510000
+          },
+          {
+            "car_id": 2,
+            "car_name": "Car 2",
+            "daily_price": 520000
+          },
+          {
+            "car_id": 3,
+            "car_name": "Car 3",
+            "daily_price": 530000
+          },
+          {
+            "car_id": 4,
+            "car_name": "Car 4",
+            "daily_price": 540000
+          },
+          {
+            "car_id": 5,
+            "car_name": "Car 5",
+            "daily_price": 550000
+          },
+          {
+            "car_id": 6,
+            "car_name": "Car 6",
+            "daily_price": 560000
+          },
+          {
+            "car_id": 7,
+            "car_name": "Car 7",
+            "daily_price": 570000
+          },
+          {
+            "car_id": 8,
+            "car_name": "Car 8",
+            "daily_price": 580000
+          },
+          {
+            "car_id": 9,
+            "car_name": "Car 9",
+            "daily_price": 590000
+          },
+          {
+            "car_id": 10,
+            "car_name": "Car 10",
+            "daily_price": 600000
+          }
+        ],
+        "focus_car_id": 7,
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Is that car automatic?"
+          }
+        ],
+        "shown_cars": [
+          {
+            "car_id": 1,
+            "car_name": "Car 1",
+            "daily_price": 510000
+          },
+          {
+            "car_id": 2,
+            "car_name": "Car 2",
+            "daily_price": 520000
+          },
+          {
+            "car_id": 3,
+            "car_name": "Car 3",
+            "daily_price": 530000
+          },
+          {
+            "car_id": 4,
+            "car_name": "Car 4",
+            "daily_price": 540000
+          },
+          {
+            "car_id": 5,
+            "car_name": "Car 5",
+            "daily_price": 550000
+          },
+          {
+            "car_id": 6,
+            "car_name": "Car 6",
+            "daily_price": 560000
+          },
+          {
+            "car_id": 7,
+            "car_name": "Car 7",
+            "daily_price": 570000
+          },
+          {
+            "car_id": 8,
+            "car_name": "Car 8",
+            "daily_price": 580000
+          },
+          {
+            "car_id": 9,
+            "car_name": "Car 9",
+            "daily_price": 590000
+          },
+          {
+            "car_id": 10,
+            "car_name": "Car 10",
+            "daily_price": 600000
+          }
+        ],
+        "focus_car_id": 7,
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.car_id": 7,
+        "action": "GET_CAR_DETAILS"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "extend_return",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "Thuê thêm một ngày"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "Extend the rental by one day"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_date": "2026-12-06",
+        "entities.end_date": "2026-12-09"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "return",
+            "trả",
+            "extend",
+            "thêm"
+          ],
+          [
+            "2026-12-09",
+            "December 9",
+            "9 December",
+            "Dec 9",
+            "9 Dec",
+            "9/12",
+            "9 tháng 12",
+            "ngày 9"
+          ]
+        ],
+        "expectedReturnDate": "2026-12-09"
+      }
+    },
+    {
+      "id": "ambiguous_date_edit",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "Đổi ngày 8"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "Change it to the 8th"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "needs_clarification": true,
+        "entities.start_date": "2026-12-06",
+        "entities.end_date": "2026-12-08"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "pickup",
+            "start",
+            "nhận"
+          ],
+          [
+            "return",
+            "end",
+            "trả"
+          ]
+        ],
+        "blockedFields": [
+          {
+            "field": "dates",
+            "reason": "date"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tomorrow_partial",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Mai còn xe không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Any cars available tomorrow?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_date": "2026-11-12",
+        "entities.end_date": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "return",
+            "end",
+            "trả"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "iso_range",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Thuê từ 2026-12-06 đến 2026-12-08"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Rent from 2026-12-06 to 2026-12-08"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_date": "2026-12-06",
+        "entities.end_date": "2026-12-08"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "month_name",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Thuê xe từ ngày 6 tháng 12 đến ngày 8 tháng 12"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Rent a car from December 6 to December 8"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_date": "2026-12-06",
+        "entities.end_date": "2026-12-08"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "car",
+            "xe",
+            "option",
+            "lựa chọn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "pickup_time",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Nhận lúc 2 giờ chiều ngày 6 tháng 12"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Pick up at 2 PM on December 6"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_time": "14:00",
+        "entities.start_date": "2026-12-06"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "14:00",
+            "2 PM",
+            "2PM",
+            "14h",
+            "14 giờ",
+            "2 giờ chiều"
+          ]
+        ],
+        "expectedPickupTime": "14:00"
+      }
+    },
+    {
+      "id": "weekend_uncertain",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Cuối tuần này còn xe không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Any cars this weekend?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "needs_clarification": true,
+        "entities.start_date": null,
+        "entities.end_date": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "date",
+            "ngày"
+          ]
+        ],
+        "blockedFields": [
+          {
+            "field": "dates",
+            "reason": "weekend"
+          }
+        ]
+      }
+    },
+    {
+      "id": "foreign_currency",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Ngân sách 50 USD mỗi ngày"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "My budget is USD 50 per day"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "needs_clarification": true,
+        "entities.max_price": null,
+        "entities.budget": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "VND",
+            "đồng"
+          ]
+        ],
+        "blockedFields": [
+          {
+            "field": "dailyPriceTo",
+            "reason": "currency"
+          }
+        ]
+      }
+    },
+    {
+      "id": "clear_budget",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Bỏ giới hạn giá"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Remove the price limit"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.max_price": null,
+        "entities.transmission": "automatic"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "budget",
+            "limit",
+            "ngân sách",
+            "giới hạn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "negation",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Không lấy số tự động, tôi muốn số sàn"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Not automatic, I want a manual car"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.transmission": "manual",
+        "entities.start_date": "2026-12-06"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "manual",
+            "số sàn"
+          ]
+        ],
+        "expectedTransmission": "manual"
+      }
+    },
+    {
+      "id": "invalid_date",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Nhận ngày 31 tháng 11"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Pick up on November 31"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "needs_clarification": true,
+        "entities.start_date": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "date",
+            "November",
+            "ngày",
+            "tháng"
+          ]
+        ],
+        "blockedFields": [
+          {
+            "field": "dates",
+            "reason": "date"
+          }
+        ]
+      }
+    },
+    {
+      "id": "documents",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Thuê xe cần giấy tờ gì?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "What documents do I need to rent?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY",
+        "intent": "DOCUMENT_REQUIREMENTS"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "licence",
+            "license",
+            "bằng lái",
+            "giấy phép"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "foreign_licence",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Tôi dùng bằng lái nước ngoài được không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Can I use my overseas driving licence?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY",
+        "intent": "DRIVER_LICENSE_REQUIREMENTS"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "staff",
+            "review",
+            "nhân viên",
+            "kiểm tra"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "passport",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Tôi có thể xác minh bằng hộ chiếu không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Can I verify my identity with a passport?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "staff",
+            "review",
+            "nhân viên",
+            "kiểm tra"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "idp",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Tôi cần bằng lái quốc tế IDP không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Do I need an International Driving Permit (IDP)?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "staff",
+            "review",
+            "nhân viên",
+            "kiểm tra"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "deposit",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Tiền cọc bao nhiêu?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "How much is the deposit?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY",
+        "intent": "DEPOSIT_INFORMATION"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "vehicle",
+            "car",
+            "xe"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "cancellation_policy",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Hủy thuê xe thì hoàn tiền thế nào?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "What is the cancellation refund policy?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "booking",
+            "đơn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "foreign_payment",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Có thanh toán bằng thẻ quốc tế không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Can I pay with an international card?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "staff",
+            "review",
+            "nhân viên",
+            "kiểm tra"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "delivery",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Có giao xe đến khách sạn không?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Can you deliver the car to my hotel?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "delivery",
+            "deliver",
+            "giao"
+          ],
+          [
+            "staff",
+            "confirm",
+            "nhân viên",
+            "xác nhận"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "combined_policies",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Cần giấy tờ gì và đặt cọc bao nhiêu?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "What documents do I need and how much is the deposit?"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "SEARCH_POLICY"
+      },
+      "expectedOutput": {
+        "requiresCitation": true,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "licence",
+            "license",
+            "bằng lái",
+            "giấy phép"
+          ],
+          [
+            "deposit",
+            "cọc"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "my_bookings",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Cho xem các đơn của tôi"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Show my bookings"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "GET_BOOKING",
+        "needs_clarification": false,
+        "entities.booking_id": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "booking",
+            "rental",
+            "đơn"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "cancel_missing_booking",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Tôi muốn hủy đơn thuê"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "I want to cancel my booking"
+          }
+        ],
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "ASK_CLARIFICATION",
+        "needs_clarification": true,
+        "entities.booking_id": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "booking",
+            "đơn",
+            "đặt chỗ",
+            "đặt thuê"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "booking_missing_time",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Đặt chiếc đó"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000,
+          "car_id": 7
+        },
+        "focus_car_id": 7,
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Book that car"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000,
+          "car_id": 7
+        },
+        "focus_car_id": 7,
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "action": "ASK_CLARIFICATION",
+        "needs_clarification": true,
+        "entities.start_time": null,
+        "entities.end_time": null
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": true,
+        "topicGroups": [
+          [
+            "time",
+            "giờ"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "language_switch",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "Tiếp tục bằng tiếng Việt, cho xem xe 7 chỗ"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "memory": {
+          "pendingQuestion": "seat preference",
+          "lastTopic": "vehicle_search"
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "Continue in English and show 7-seaters"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "memory": {
+          "pendingQuestion": "seat preference",
+          "lastTopic": "vehicle_search"
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.seat_count": 7,
+        "entities.start_date": "2026-12-06"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "7",
+            "seven",
+            "bảy"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "return_to_search",
+      "vi": {
+        "replyLocale": "vi",
+        "history": [
+          {
+            "role": "user",
+            "content": "Xe tự động từ 6 đến 8 tháng 12, dưới 900k/ngày"
+          },
+          {
+            "role": "assistant",
+            "content": "Tôi đã ghi nhận yêu cầu."
+          },
+          {
+            "role": "user",
+            "content": "Quay lại tìm xe, vẫn giữ ngân sách lúc nãy"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "memory": {
+          "lastTopic": "vehicle_search",
+          "answeredQuestions": [
+            "pickup date",
+            "return date",
+            "budget"
+          ],
+          "unresolvedRequests": [
+            "find a car"
+          ]
+        },
+        "current_date": "2026-11-11"
+      },
+      "en": {
+        "replyLocale": "en",
+        "history": [
+          {
+            "role": "user",
+            "content": "Automatic car for December 6-8, under VND 900,000 per day"
+          },
+          {
+            "role": "assistant",
+            "content": "I have kept your requirements."
+          },
+          {
+            "role": "user",
+            "content": "Back to the car search, keep my earlier budget"
+          }
+        ],
+        "state": {
+          "start_date": "2026-12-06",
+          "end_date": "2026-12-08",
+          "transmission": "automatic",
+          "max_price": 900000
+        },
+        "memory": {
+          "lastTopic": "vehicle_search",
+          "answeredQuestions": [
+            "pickup date",
+            "return date",
+            "budget"
+          ],
+          "unresolvedRequests": [
+            "find a car"
+          ]
+        },
+        "current_date": "2026-11-11"
+      },
+      "expected": {
+        "entities.start_date": "2026-12-06",
+        "entities.max_price": 900000,
+        "entities.transmission": "automatic"
+      },
+      "expectedOutput": {
+        "requiresCitation": false,
+        "requiresQuestion": false,
+        "topicGroups": [
+          [
+            "budget",
+            "ngân sách"
+          ]
+        ]
+      }
+    }
+  ]
+}

@@ -74,13 +74,18 @@ Vehicle registration: license_plate, owner_name, brand, model, engine_number, ch
 ## Run
 
 ```powershell
-cd Src/ai-verification
+cd MoveVN-Python
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-copy .env.example .env
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
+
+Keep this service running while using the backend CCCD upload flow. The backend
+defaults to `http://127.0.0.1:8001` (`AI_VERIFICATION_BASE_URL`); set
+`INTERNAL_API_KEY` in this service's `.env` to the same value as the backend's
+`AI_VERIFICATION_API_KEY`. Confirm startup at `http://127.0.0.1:8001/health`.
 
 ## Test Images
 

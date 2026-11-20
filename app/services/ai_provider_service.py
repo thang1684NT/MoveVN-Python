@@ -12,7 +12,6 @@ import httpx
 from app.core.config import get_settings
 from app.schemas.ai import EmbedResponse
 from app.services.ai_task_executor import response_error
-from app.services.assistant_usage import extract_tokens, response_tokens
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +47,21 @@ class ChatCompletionResult:
     content: str | None
     error: str | None = None
     error_code: str | None = None
-    tokens: int | None = None
+    retry_after_seconds: float | None = None
+
+
+def rate_limit_delay(response: httpx.Response) -> float | None:
+    """Safe scheduling metadata only; never copies a provider body or credential."""
+    if response.status_code != 429:
+        return None
+    raw = response.headers.get("retry-after") or response.headers.get("x-ratelimit-reset-tokens")
+    if not raw:
+        return None
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        parts = re.findall(r"(\d+(?:\.\d+)?)\s*(ms|h|m|s)", raw)
+        return sum(float(value) * {"h": 3600, "m": 60, "s": 1, "ms": .001}[unit] for value, unit in parts) if parts else None
 
 
 class AiProviderService:
@@ -132,11 +145,11 @@ class AiProviderService:
                 }
                 if max_tokens:
                     payload["max_tokens" if provider_key == "openrouter" else "max_completion_tokens"] = max_tokens
-                if (provider_key == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}
-                        and reasoning_effort in {"low", "medium", "high"}):
-                    payload["reasoning_effort"] = reasoning_effort
                 if top_p is not None:
                     payload["top_p"] = top_p
+                if reasoning_effort is not None and provider_key == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
+                    payload["reasoning_effort"] = reasoning_effort
+                    payload["include_reasoning"] = False
                 if stop_sequences:
                     payload["stop"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
                 response = await _post_chat(
@@ -151,23 +164,21 @@ class AiProviderService:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
             code = response_error(exc.response)
-            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}", code, tokens=response_tokens(exc.response))
+            return ChatCompletionResult(None, f"{provider} HTTP {exc.response.status_code}: {body}", code,
+                                        retry_after_seconds=rate_limit_delay(exc.response))
         except httpx.TimeoutException:
             return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:
             return ChatCompletionResult(None, "Provider network error.", "AI_PROVIDER_ERROR")
 
-        tokens = extract_tokens(payload)
-        choices = payload.get("choices") if isinstance(payload, dict) else None
-        if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-            return ChatCompletionResult(None, f"{provider} returned no choices.", tokens=tokens)
+        choices = payload.get("choices") or []
+        if not choices:
+            return ChatCompletionResult(None, f"{provider} returned no choices.")
         message = choices[0].get("message") or {}
-        if not isinstance(message, dict):
-            return ChatCompletionResult(None, "Provider returned invalid message.", "AI_INVALID_RESPONSE", tokens=tokens)
         content = message.get("content")
         if not content:
-            return ChatCompletionResult(None, f"{provider} returned empty content.", tokens=tokens)
-        return ChatCompletionResult(content, tokens=tokens)
+            return ChatCompletionResult(None, f"{provider} returned empty content.")
+        return ChatCompletionResult(content)
 
     async def embed_with_gemini(
         self,
@@ -278,21 +289,20 @@ class AiProviderService:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
             code = response_error(exc.response)
-            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}", code, tokens=response_tokens(exc.response))
+            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}", code)
         except httpx.TimeoutException:
             return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:
             return ChatCompletionResult(None, "Provider network error.", "AI_PROVIDER_ERROR")
 
-        tokens = extract_tokens(response_payload)
-        candidates = response_payload.get("candidates") if isinstance(response_payload, dict) else None
-        if not isinstance(candidates, list) or not candidates or not isinstance(candidates[0], dict):
-            return ChatCompletionResult(None, "gemini returned no candidates.", tokens=tokens)
+        candidates = response_payload.get("candidates") or []
+        if not candidates:
+            return ChatCompletionResult(None, "gemini returned no candidates.")
         parts = ((candidates[0].get("content") or {}).get("parts") or [])
         content = "".join(str(part.get("text") or "") for part in parts).strip()
         if not content:
-            return ChatCompletionResult(None, "gemini returned empty content.", tokens=tokens)
-        return ChatCompletionResult(content, tokens=tokens)
+            return ChatCompletionResult(None, "gemini returned empty content.")
+        return ChatCompletionResult(content)
 
     @staticmethod
     def extract_json_object(content: str) -> dict[str, Any] | None:

@@ -2,19 +2,29 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from app.schemas.rental_nlu import Understanding, UnderstandingRequest
+from app.schemas.rental_nlu import Understanding, UnderstandingProposal, UnderstandingRequest
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.rental_semantics import RENTAL_SEMANTICS
-from app.services.assistant_budget import within_budget, vietnam_reference_date
-from app.services.assistant_privacy import redact_context
-from app.services.assistant_context import history_views, last_assistant_turn
+from app.services.assistant_context import compact, dialogue
 
 NLU_PROMPT = RENTAL_SEMANTICS + """
 Return ONLY a JSON object matching the supplied response schema, using snake_case.
 intent and action represent the primary request; extract all constraints from every
 request and include all relevant topics in search_query for combined policy questions.
-entities is the FULL effective state. context_updates contains ONLY changed fields;
-omitting a field preserves it, explicit null clears a field at the customer's request.
+This INTERNAL response is a sparse proposal. Return context_updates containing ONLY
+changed fields; do NOT emit entities. The server derives full entities by merging
+the supplied state and this patch. Omission preserves a slot; explicit null clears
+it only at the customer's request.
+Extract EVERY explicit customer constraint into its structured entity and changed
+patch field, even for a short browsing question. A named make/model belongs in
+car_name as the complete catalog name; brand/model may supplement it. search_query
+does not replace structured slots. Do not return an empty patch when the customer
+has supplied a new name, date, seat requirement, budget or location.
+Pattern in either language: "Có [vehicle name] không?" / "Do you have [vehicle name]?"
+is browsing with context_updates.car_name="[vehicle name]". Leaving the name only
+in search_query loses the next turn's constraint.
+For CAR_INFORMATION, use GET_CAR_DETAILS with the trusted focus/shown car ID;
+knowledge search cannot establish a car's transmission or other specifications.
 Include customer_name/phone_number only when the customer actually supplies them.
 Never put system facts into entities. car_id may only come from state, focus_car_id
 or shown_cars. A named car with no known ID is a search, not an invented reference.
@@ -28,10 +38,10 @@ do not belong in missing_required_information. Use needs_clarification instead.
 For 'my bookings' without an ID, route GET_BOOKING to the customer's booking list;
 do not require an ID for listing. A specific modification/cancellation does need one.
 Do not claim this routing response executed any action or looked up any facts.
-For changed fields, optionally include slot_evidence with origin user_explicit,
-derived or assumed; evidence_text must quote the latest customer message exactly.
-Derived values list their dependency field names. Never claim user confirmation,
-invent booking hours, or update customer_name/phone_number (backend-owned).
+Write clarification_question in replyLocale. For each explicit changed slot, provide
+slot_evidence[slot] with origin=user_provided and evidence_text copied exactly from
+the latest user message. Inferred or assumed values must be labelled accordingly;
+never fabricate a quote span. Evidence does not authorize an action.
 """
 
 
@@ -39,30 +49,26 @@ class RentalNluService:
     def __init__(self, assistant=None):
         self.assistant = assistant or AssistantService()
 
-    @within_budget(22)
     async def understand(self, request: UnderstandingRequest) -> Understanding:
-        # Identity/contact values are owned by the backend, not extracted by a provider.
-        private = {key: getattr(request.state, key) for key in ("customer_name", "phone_number")}
-        safe_state = request.state.model_copy(update={key: None for key in private})
-        validation_request = request.model_copy(update={"state": safe_state})
-        history, references = history_views(request.history)
         context = {
-            "CURRENT_DATE": request.current_date or vietnam_reference_date(),
+            "CURRENT_DATE": request.current_date or datetime.now(timezone(timedelta(hours=7))).date().isoformat(),
             "timezone": "Asia/Ho_Chi_Minh",
-            "state": safe_state.model_dump(),
+            "replyLocale": request.reply_locale,
+            "state": request.state.model_dump(),
             "shown_cars": [car.model_dump() for car in request.shown_cars],
             "focus_car_id": request.focus_car_id,
-            "history": history,
+            "memory": compact(request.memory, preserve_lists=True),
+            "history": dialogue(request.history, limit=21),
         }
-        if last := last_assistant_turn(history):
-            context["lastAssistantTurn"] = last
-        if references:
-            context["historicalReferences"] = references
         # Drop only old dialogue. Never truncate the latest message, active slots or
         # displayed order, which could change the meaning of a short reference.
-        AssistantService._fit_context(context, budget_override=16000)
-        prompt = NLU_PROMPT + "\nResponse schema:\n" + json.dumps(Understanding.model_json_schema(), ensure_ascii=False)
-        result = await self.assistant._generate(prompt, redact_context(context), Understanding,
-            validation_context={"request": validation_request, "private_fields": set(private)})
-        result.entities = result.entities.model_copy(update=private)
-        return result
+        while len(json.dumps(context, ensure_ascii=False).encode("utf-8")) > 16000 and len(context["history"]) > 1:
+            context["history"].pop(0)
+            context["context_limited"] = True
+        if len(json.dumps(context, ensure_ascii=False).encode("utf-8")) > 16000:
+            raise AssistantError("AI_INPUT_TOO_LARGE")
+        # _generate appends the response schema once. Duplicating it consumed the
+        # provider's token-per-minute budget without adding any interpretation.
+        proposal = await self.assistant._generate(NLU_PROMPT, context, UnderstandingProposal,
+            validation_context={"request": request}, schema_repairs=1, budget_seconds=5.5)
+        return proposal.understanding()

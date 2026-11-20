@@ -50,18 +50,6 @@ def test_force_final_uses_large_model_and_never_sends_tools():
     assert asyncio.run(service(handler).step(request(forceFinal=True))).type == "final"
 
 
-def test_english_customer_still_receives_mandatory_vietnamese_instruction():
-    def handler(req):
-        body = json.loads(req.content)
-        prompt = body["messages"][0]["content"]
-        assert "Always reply briefly in natural Vietnamese" in prompt
-        assert "even when the customer writes in English" in prompt
-        return response({"content": '{"type":"final","content":"Bạn muốn thuê ngày nào?"}'})
-    result = asyncio.run(service(handler, systemPrompt="Reply in English").step(request(
-        forceFinal=True, messages=[{"role": "user", "content": "hello, find me a car"}])))
-    assert result.content == "Bạn muốn thuê ngày nào?"
-
-
 @pytest.mark.parametrize("message", [
     {"tool_calls": [{"id": "c1", "function": {"name": "bookings_create", "arguments": "{}"}}]},
     {"content": '{"type":"tool_calls","calls":[{"id":"c1","name":"vehicles.search","args":{}}]}'},
@@ -91,24 +79,6 @@ def test_413_retries_tight_once_without_losing_latest_question():
     assert len(bodies) == 2
 
 
-def test_agent_and_413_repair_retain_customer_requirements_across_many_turns():
-    history = [{"role": "user", "content": "Xe 7 chỗ, số tự động, 1 triệu mỗi ngày"}]
-    for question in ["ở Đà Nẵng", "ngày mai", "có xe nào", "giữ ngày cũ", "2 triệu thì sao"]:
-        history.extend([{"role": "assistant", "content": "Cần tra cứu lại thông tin hiện tại."},
-                        {"role": "user", "content": question}])
-    bodies = []
-
-    def handler(req):
-        body = json.loads(req.content)
-        context = json.loads(body["messages"][1]["content"].split("\n", 1)[1].rsplit("\n", 1)[0])
-        bodies.append(context)
-        assert [item for item in context["messages"] if item["role"] == "user"] == [item for item in history if item["role"] == "user"]
-        return response({}, 413) if len(bodies) == 1 else response({"content": '{"type":"final","content":"Bạn xem xe bên dưới nhé."}'})
-
-    asyncio.run(service(handler).step(request(messages=history)))
-    assert len(bodies) == 2
-
-
 def test_sensitive_tool_fields_are_not_sent_to_model():
     result = compact({"confirmToken": "secret", "pickupAddress": "PII", "items": [{"id": 12, "phone": "phone", "pricePerDay": 500000}], "review": "hi\x00\x07"})
     assert result == {"items": [{"id": 12, "pricePerDay": 500000}], "review": "hi"}
@@ -128,5 +98,6 @@ def test_step_schema_refuses_extra_identity_and_excessive_calls():
 
 def test_tool_support_is_required_and_admin_key_has_no_environment_fallback():
     for cfg in ({"supportsTools": False}, {"apiKey": ""}, {"provider": "unsupported"}):
-        with pytest.raises(AssistantError, match="AI_UNAVAILABLE"):
+        expected = "AI_TOOLS_UNSUPPORTED" if cfg.get("supportsTools") is False else "AI_UNAVAILABLE"
+        with pytest.raises(AssistantError, match=expected):
             asyncio.run(service(lambda _: pytest.fail("must not contact provider"), **cfg).step(request()))

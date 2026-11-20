@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from app.api.assistant import nlu_service, router
 from app.core.security import verify_internal_api_key
-from app.schemas.rental_nlu import RentalEntities, Understanding, UnderstandingRequest
+from app.schemas.rental_nlu import RentalEntities, Understanding, UnderstandingProposal, UnderstandingRequest
 from app.services.ai_provider_service import ChatCompletionResult
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.rental_nlu_service import RentalNluService
@@ -177,3 +177,38 @@ def test_understand_route_uses_internal_auth_and_snake_case_response():
     assert "contextUpdates" not in result.json()
     invalid = req.model_dump() | {"state": {"price": 1}}
     assert client.post("/assistant/understand", json=invalid).status_code == 422
+
+
+def test_internal_sparse_proposal_derives_full_entities_and_advertises_no_duplicate_entities():
+    req = request(state={"start_date": "2026-12-06", "end_date": "2026-12-08", "transmission": "automatic"})
+    payload = output(req, {"seat_count": 7})
+    payload.pop("entities")
+    proposal = UnderstandingProposal.model_validate(payload, context={"request": req})
+    result = proposal.understanding()
+    assert result.entities.seat_count == 7
+    assert result.entities.start_date == "2026-12-06"
+    assert result.entities.transmission == "automatic"
+    assert result.context_updates == {"seat_count": 7}
+    assert "entities" not in UnderstandingProposal.model_json_schema()["properties"]
+    assert "car_id" in UnderstandingProposal.model_json_schema()["properties"]["context_updates"]["properties"]
+
+
+def test_real_multi_config_path_repairs_wrong_fact_source_with_trusted_focus_and_sparse_patch():
+    req = request("Is that car automatic?", focus_car_id=7,
+                  shown_cars=[{"car_id": 7, "car_name": "Shown sedan"}])
+    wrong = output(req, intent="CAR_INFORMATION", action="SEARCH_KNOWLEDGE", search_query="shown car transmission")
+    right = output(req, {"car_id": 7}, intent="CAR_INFORMATION", action="GET_CAR_DETAILS")
+    wrong.pop("entities")
+    right.pop("entities")
+    provider = AsyncMock()
+    provider.chat_completion_result.side_effect = [ChatCompletionResult(json.dumps(wrong)), ChatCompletionResult(json.dumps(right))]
+    assistant = AssistantService(provider=provider, runtime_config={"configs": [
+        {"provider": "groq", "model": "test", "apiKey": "first-test"},
+        {"provider": "groq", "model": "test", "apiKey": "second-test"}]})
+    result = asyncio.run(RentalNluService(assistant).understand(req))
+    assert result.action == "GET_CAR_DETAILS"
+    assert result.entities.car_id == 7
+    assert provider.chat_completion_result.call_count == 2
+    calls = provider.chat_completion_result.call_args_list
+    assert calls[0].kwargs["api_key"] == calls[1].kwargs["api_key"]
+    assert "WRONG_FACT_SOURCE" in calls[1].kwargs["messages"][-1]["content"]
