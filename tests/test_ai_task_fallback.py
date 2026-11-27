@@ -10,7 +10,7 @@ from app.schemas.assistant import Completion, CompletionRequest, StepRequest
 from app.schemas.ai import ModelTestRequest
 from app.services.ai_model_test_service import AiModelTestService
 from app.services.ai_provider_service import ChatCompletionResult
-from app.services.ai_task_executor import AssistantError, execute_ai_task, response_error
+from app.services.ai_task_executor import AssistantError, execute_ai_task, response_error, response_exception
 from app.services.assistant_service import AssistantService
 from app.services.agent_service import AgentService
 
@@ -72,7 +72,7 @@ def test_allowed_errors_fallback_and_return_immediately(code):
     assert calls == [11, 12]
 
 
-@pytest.mark.parametrize("code", ["AI_INPUT_TOO_LARGE", "AI_REQUEST_REJECTED", "AI_INVALID_SOURCE",
+@pytest.mark.parametrize("code", ["AI_INPUT_TOO_LARGE", "AI_INVALID_SOURCE",
                                   "AI_MISSING_SOURCES", "AI_INVALID_TOOL"])
 def test_other_errors_do_not_fallback(code):
     invoke = AsyncMock(side_effect=AssistantError(code))
@@ -81,11 +81,46 @@ def test_other_errors_do_not_fallback(code):
     assert invoke.call_count == 1
 
 
+def test_rejected_request_skips_sibling_keys_but_keeps_configured_backup(caplog):
+    calls = []
+
+    async def invoke(config):
+        calls.append((config["taskConfigId"], config["providerKeyId"]))
+        if config["taskConfigId"] == 1:
+            raise AssistantError("AI_REQUEST_REJECTED")
+        return "backup"
+
+    with caplog.at_level(logging.INFO):
+        assert run(execute_ai_task("vehicle_chatbot", runtime(), invoke)) == "backup"
+    assert calls == [(1, 11), (2, 21)]
+    logs = [json.loads(record.message.split("ai_task_attempt ")[1]) for record in caplog.records]
+    assert logs[0]["fallback_to"] == 2
+    assert [entry["attempt"] for entry in logs] == [1, 2]
+
+
+def test_rejected_requests_do_not_exhaust_all_keys_of_every_config():
+    invoke = AsyncMock(side_effect=AssistantError("AI_REQUEST_REJECTED"))
+    with pytest.raises(AssistantError, match="AI_REQUEST_REJECTED"):
+        run(execute_ai_task("vehicle_chatbot", runtime(), invoke))
+    assert invoke.call_count == 2
+
+
 def test_all_failed_returns_existing_safe_error():
     invoke = AsyncMock(side_effect=AssistantError("AI_INVALID_KEY"))
     with pytest.raises(AssistantError, match="AI_INVALID_KEY"):
         run(execute_ai_task("vehicle_chatbot", runtime(), invoke))
     assert invoke.call_count == 4
+
+
+def test_unusable_backup_does_not_hide_primary_quota_or_its_retry_after():
+    async def invoke(candidate):
+        if candidate["taskConfigId"] == 1:
+            raise AssistantError("AI_RATE_LIMITED", retry_after_seconds=23)
+        raise AssistantError("AI_REQUEST_REJECTED")
+
+    with pytest.raises(AssistantError, match="AI_RATE_LIMITED") as failure:
+        run(execute_ai_task("vehicle_chatbot", runtime(), invoke))
+    assert failure.value.retry_after_seconds == 23
 
 
 def test_timeout_reserves_time_for_backup():
@@ -179,3 +214,132 @@ def test_ties_use_fallback_order_then_id():
         return "success"
     assert run(execute_ai_task("vehicle_chatbot", chain, invoke)) == "success"
     assert calls == [1, 2, 3]
+
+
+def test_rate_limited_exact_credentials_are_not_retried_by_another_config_for_the_same_model():
+    first = config(keys=(11, 12))
+    second = config(2, 2, keys=(11, 12), model=first["model"])
+    third = config(3, 3, keys=(11,), model="different-model")
+    calls = []
+
+    async def invoke(candidate):
+        calls.append((candidate["taskConfigId"], candidate["providerKeyId"]))
+        if candidate["model"] == "different-model":
+            return "different model"
+        raise AssistantError("AI_RATE_LIMITED")
+
+    assert run(execute_ai_task("vehicle_chatbot", {"configs": [first, second, third]}, invoke)) == "different model"
+    assert calls == [(1, 11), (1, 12), (3, 11)]
+
+
+def test_cooldown_reuses_healthy_fallback_across_requests_then_retries_after_expiry():
+    import app.services.ai_task_executor as executor
+    calls = []
+    chain = {"configs": [config(keys=(11,)), config(2, 2, keys=(21,))]}
+
+    async def invoke(candidate):
+        calls.append(candidate["taskConfigId"])
+        if candidate["taskConfigId"] == 1:
+            raise AssistantError("AI_RATE_LIMITED", retry_after_seconds=20)
+        return "backup"
+
+    async def exercise():
+        assert await execute_ai_task("vehicle_chatbot", chain, invoke) == "backup"
+        # NLU uses model; the native final stage explicitly stamps executedModel.
+        final_stage = {"configs": [{**candidate, "executedModel": candidate["model"]} for candidate in chain["configs"]]}
+        assert await execute_ai_task("vehicle_chatbot", final_stage, invoke) == "backup"
+        assert calls == [1, 2, 2]
+        cache = executor._rate_limit_cooldowns[asyncio.get_running_loop()]
+        assert len(cache) == 1
+        assert "secret-11" not in repr(cache)
+        for identity in cache:
+            cache[identity] = executor.time.monotonic() - 1
+        assert await execute_ai_task("vehicle_chatbot", chain, invoke) == "backup"
+
+    run(exercise())
+    assert calls == [1, 2, 2, 1, 2]
+
+
+def test_cooldown_does_not_cross_credentials_endpoints_or_executed_models():
+    calls = []
+
+    async def invoke(candidate):
+        calls.append(candidate)
+        if len(calls) == 1:
+            raise AssistantError("AI_RATE_LIMITED")
+        return "ok"
+
+    async def exercise():
+        original = config(keys=(11,), baseUrl="https://provider.example/v1", executedModel="first-step-model")
+        with pytest.raises(AssistantError, match="AI_RATE_LIMITED"):
+            await execute_ai_task("vehicle_chatbot", original, invoke)
+        for changed in [{"executedModel": "final-model"}, {"baseUrl": "https://other.example/v1"},
+                        {"apiKeys": [{"id": 11, "apiKey": "rotated-credential"}]}]:
+            assert await execute_ai_task("vehicle_chatbot", {**original, **changed}, invoke) == "ok"
+        with pytest.raises(AssistantError, match="AI_RATE_LIMITED") as error:
+            await execute_ai_task("vehicle_chatbot", original, invoke)
+        assert 0 < error.value.retry_after_seconds <= 15
+
+    run(exercise())
+    assert len(calls) == 4
+
+
+def test_cooldown_is_bounded_and_clamps_provider_retry_after():
+    import app.services.ai_task_executor as executor
+
+    async def exercise():
+        cache = executor._cooldowns()
+        for key in range(executor._MAX_COOLDOWNS + 10):
+            executor._remember_rate_limit(cache, ("test", key), AssistantError("AI_RATE_LIMITED", retry_after_seconds=999999))
+        assert len(cache) == executor._MAX_COOLDOWNS
+        assert ("test", 0) not in cache
+        assert all(0 < expiry - executor.time.monotonic() <= 60 for expiry in cache.values())
+
+    run(exercise())
+
+
+@pytest.mark.parametrize("retry_after,expected", [("4.25", 4.25), ("invalid", None), ("nan", None), ("-1", None)])
+def test_retry_after_is_preserved_only_when_valid(retry_after, expected):
+    error = response_exception(httpx.Response(429, headers={"Retry-After": retry_after}))
+    assert error.code == "AI_RATE_LIMITED"
+    assert error.retry_after_seconds == expected
+
+
+def test_retry_after_http_date_is_supported():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    error = response_exception(httpx.Response(429, headers={"Retry-After": format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30))}))
+    assert 28 < error.retry_after_seconds <= 30
+
+
+def test_http_status_failure_carries_retry_after_into_cooldown():
+    calls = []
+
+    async def invoke(candidate):
+        calls.append(candidate["providerKeyId"])
+        response = httpx.Response(429, headers={"Retry-After": "12"}, request=httpx.Request("POST", "https://example.invalid"))
+        response.raise_for_status()
+
+    async def exercise():
+        for _ in range(2):
+            with pytest.raises(AssistantError, match="AI_RATE_LIMITED") as error:
+                await execute_ai_task("vehicle_chatbot", config(keys=(11,)), invoke)
+            assert 0 < error.value.retry_after_seconds <= 12
+
+    run(exercise())
+    assert calls == [11]
+
+
+def test_unavailable_configs_do_not_consume_attempts_or_budget_slices():
+    invoke = AsyncMock(return_value="backup")
+    chain = {"configs": [config(isAvailable=False), config(2, 2, keys=(21,))]}
+    assert run(execute_ai_task("vehicle_chatbot", chain, invoke)) == "backup"
+    assert invoke.call_count == 1
+    assert invoke.call_args.args[0]["taskConfigId"] == 2
+
+
+def test_all_unavailable_configs_keep_existing_safe_error_without_attempting_keys():
+    invoke = AsyncMock()
+    with pytest.raises(AssistantError, match="AI_UNAVAILABLE"):
+        run(execute_ai_task("vehicle_chatbot", {"configs": [config(isAvailable=False)]}, invoke))
+    invoke.assert_not_awaited()

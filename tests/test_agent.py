@@ -50,6 +50,20 @@ def test_force_final_uses_large_model_and_never_sends_tools():
     assert asyncio.run(service(handler).step(request(forceFinal=True))).type == "final"
 
 
+def test_groq_routing_and_final_use_low_reasoning_without_changing_selected_models():
+    selected = []
+    def handler(req):
+        body = json.loads(req.content)
+        selected.append(body["model"])
+        assert body["reasoning_effort"] == "low"
+        assert body["include_reasoning"] is False
+        return response({"content": '{"type":"final","content":"Bạn xem kết quả bên dưới nhé."}'})
+    agent = service(handler, model="openai/gpt-oss-120b", stepModel="openai/gpt-oss-20b")
+    asyncio.run(agent.step(request()))
+    asyncio.run(agent.step(request(forceFinal=True)))
+    assert selected == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+
+
 @pytest.mark.parametrize("message", [
     {"tool_calls": [{"id": "c1", "function": {"name": "bookings_create", "arguments": "{}"}}]},
     {"content": '{"type":"tool_calls","calls":[{"id":"c1","name":"vehicles.search","args":{}}]}'},

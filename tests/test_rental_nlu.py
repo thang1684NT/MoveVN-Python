@@ -50,6 +50,31 @@ def test_sparse_patch_preserves_dates_filters_and_serializes_exact_snake_case_co
     assert "secret-test" not in json.dumps(provider.chat_completion_result.call_args.kwargs["messages"])
 
 
+def test_routing_uses_low_reasoning_and_preserves_known_context_without_null_padding():
+    req = request(state={"seat_count": 5, "start_date": "2026-12-06"},
+                  shown_cars=[{"car_id": 7, "car_name": "Shown car"}])
+    nlu, provider = service(output(req, {"seat_count": 7}))
+    nlu.assistant.runtime_config["model"] = "openai/gpt-oss-20b"
+    result = asyncio.run(nlu.understand(req))
+    args = provider.chat_completion_result.call_args.kwargs
+    assert args["reasoning_effort"] == "low"
+    context = json.loads(args["messages"][1]["content"])
+    assert context["state"] == {"seat_count": 5, "start_date": "2026-12-06"}
+    assert context["shown_cars"] == [{"car_id": 7, "car_name": "Shown car"}]
+    assert result.entities.seat_count == 7
+    assert result.entities.start_date == "2026-12-06"
+    assert result.entities.end_date is None
+
+
+@pytest.mark.parametrize("configured,expected", [(4096, 1600), (800, 800)])
+def test_sparse_routing_bounds_reserved_output_tokens_without_raising_admin_limit(configured, expected):
+    req = request()
+    nlu, provider = service(output(req, {"seat_count": 7}))
+    nlu.assistant.runtime_config["maxTokens"] = configured
+    assert asyncio.run(nlu.understand(req)).entities.seat_count == 7
+    assert provider.chat_completion_result.call_args.kwargs["max_tokens"] == expected
+
+
 def test_unrelated_state_reset_is_rejected_and_retried_once():
     req = request(state={"start_date": "2026-10-06", "seat_count": 5})
     payload = output(req, {"seat_count": 7})

@@ -1,4 +1,6 @@
 from functools import lru_cache
+from typing import Literal
+from pydantic import Field
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -27,11 +29,15 @@ class Settings(BaseSettings):
     ai_embedding_provider: str = "local"
     ai_embedding_model: str = "local-hash-embedding"
     ai_embedding_dimension: int = 768
+    ai_embedding_cache_max_entries: int = Field(default=256, ge=0)
+    ai_embedding_cache_ttl_seconds: float = Field(default=600, ge=0)
     ai_vector_similarity_threshold: float | None = None
     ai_query_parser_provider: str = "rule_based"
     ai_query_parser_model: str = "rule-based-parser"
     ai_vehicle_reranker_provider: str = "rule_based"
     ai_vehicle_reranker_model: str = "rule-based-reranker"
+    ai_vehicle_rerank_mode: Literal["adaptive", "llm", "rule_based"] = "adaptive"
+    ai_vehicle_rerank_timeout_seconds: float = Field(default=3.0, gt=0)
     ai_gemini_api_key: str | None = None
     ai_gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     ai_groq_api_key: str | None = None

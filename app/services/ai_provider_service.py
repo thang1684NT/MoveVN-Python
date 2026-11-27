@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from app.core.config import get_settings
+from app.core.ai_resources import ai_http_client
 from app.schemas.ai import EmbedResponse
 from app.services.ai_task_executor import response_error
 
@@ -136,7 +137,7 @@ class AiProviderService:
             return ChatCompletionResult(None, f"{provider.upper()} API key is not configured.")
 
         try:
-            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            async with ai_http_client(timeout=settings.request_timeout_seconds) as client:
                 payload: dict[str, Any] = {
                     "model": model,
                     "messages": messages,
@@ -195,7 +196,7 @@ class AiProviderService:
 
         url = f"{selected_base_url.rstrip('/')}/models/{model}:embedContent"
         try:
-            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            async with ai_http_client(timeout=settings.request_timeout_seconds) as client:
                 response = await client.post(
                     url,
                     headers={"x-goog-api-key": selected_api_key},
@@ -276,7 +277,7 @@ class AiProviderService:
 
         url = f"{selected_base_url.rstrip('/')}/models/{model}:generateContent"
         try:
-            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+            async with ai_http_client(timeout=settings.request_timeout_seconds) as client:
                 response = await _post_chat(
                     client,
                     url,

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
 from typing import Any
+import json
+import logging
+import time
+import uuid
 
 from app.core.config import get_settings
 from app.schemas.ai import (
@@ -23,6 +27,17 @@ from app.services.vehicle_embedding_service import VehicleEmbeddingService
 from app.services.vehicle_query_parser_service import VehicleQueryParserService
 from app.services.vehicle_rerank_service import VehicleRerankService
 from app.services.vehicle_search_repository import SearchCandidate, VehicleSearchRepository
+from app.services.vehicle_filter_values import normalize_filters
+
+logger = logging.getLogger(__name__)
+
+
+async def _measure(stage, operation, timings):
+    started = time.perf_counter()
+    try:
+        return await operation
+    finally:
+        timings[stage] = round((time.perf_counter() - started) * 1000, 2)
 
 
 class AiSearchService:
@@ -56,16 +71,36 @@ class AiSearchService:
         self._model_test_service = model_test_service or AiModelTestService(self._provider_service)
 
     async def search_vehicles(self, request: VehicleSearchRequest) -> VehicleSearchResponse:
+        request_id = uuid.uuid4().hex
+        timings = {}
+        started = time.perf_counter()
+        status = "failed"
+        try:
+            result = await self._search_vehicles_measured(request, timings)
+            status = "success"
+            result.provider_trace["request_id"] = request_id
+            result.provider_trace["timings_ms"] = json.dumps(timings)
+            return result
+        finally:
+            logger.info("vehicle_search_timing %s", json.dumps({
+                "request_id": request_id, "status": status, "stages_ms": timings,
+                "rerank_mode": self._rerank_service.last_mode,
+                "embedding_cache": self._embedding_service.last_cache_status,
+                "total_ms": round((time.perf_counter() - started) * 1000, 2),
+            }))
+
+    async def _search_vehicles_measured(self, request, timings) -> VehicleSearchResponse:
         settings = get_settings()
-        parsed = request.parsed or await self.parse_query(request.query)
-        embedding = await self.embed(parsed.semantic_query)
-        candidates, search_trace = await self._search_candidates(
+        parsed = request.parsed or await _measure("parse", self.parse_query(request.query), timings)
+        parsed = parsed.model_copy(update={"filters": normalize_filters(parsed.filters)})
+        embedding = await _measure("embedding", self.embed(parsed.semantic_query), timings)
+        candidates, search_trace = await _measure("database", self._search_candidates(
             request,
             parsed,
             embedding.embedding,
             embedding.model,
-        )
-        reranked = await self.rerank(
+        ), timings)
+        reranked = await _measure("rerank", self.rerank(
             VehicleRerankRequest(
                 query=request.query,
                 parsed=parsed,
@@ -79,10 +114,12 @@ class AiSearchService:
                 ],
                 limit=request.limit,
             )
-        )
-        query_parser_config = None if request.parsed else await self._get_runtime_config("query_parser")
-        embedding_config = await self._get_runtime_config("embedding")
-        reranker_config = await self._get_runtime_config("vehicle_reranker")
+        ), timings)
+        # Report the exact config used by each stage, without additional HTTP lookups.
+        # In particular, a failed config lookup must not be retried just to label a trace.
+        query_parser_config = None if request.parsed else self._query_parser_service.last_runtime_config
+        embedding_config = self._embedding_service.last_runtime_config
+        reranker_config = self._rerank_service.last_runtime_config
 
         return VehicleSearchResponse(
             parsed=parsed,
@@ -102,7 +139,9 @@ class AiSearchService:
                     embedding_config,
                     f"{settings.ai_embedding_provider}:{embedding.model}",
                 ),
+                "embedding_cache": self._embedding_service.last_cache_status,
                 "vehicle_search": search_trace,
+                "rerank_mode": self._rerank_service.last_mode,
                 "vehicle_reranker": self._format_runtime_trace(
                     "vehicle_reranker",
                     reranker_config,
