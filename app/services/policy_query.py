@@ -20,6 +20,10 @@ TOPICS = (
     (r"\b(payments?|pay|thanh toan)\b", "payment thanh toán"),
     (r"\b(insurance|bao hiem)\b", "insurance bảo hiểm"),
     (r"\b(fees?|charges?|phi)\b", "fee phí phụ thu"),
+    (r"\b(disputes?|complaints?|tranh chap|khieu nai)\b", "dispute complaint tranh chấp khiếu nại"),
+    (r"\b(incident|accident|damage|breakdown|su co|tai nan|hu hong)\b", "incident accident damage sự cố tai nạn hư hỏng"),
+    (r"\b(hotline|contact|support|lien he|ho tro)\b", "contact hotline support liên hệ hỗ trợ"),
+    (r"\b(noi quy|quy che|quy dinh|dieu khoan|rules?|regulations?)\b", "rules regulation policy nội quy quy chế quy định điều khoản"),
 )
 
 

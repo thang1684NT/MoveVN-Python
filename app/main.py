@@ -1,12 +1,21 @@
 from fastapi import FastAPI
+from contextlib import asynccontextmanager
 
 from app.api import ai, assistant, cccd, driver_license, face, health, image_quality, national_id, vehicle_registration, yolo_vietocr
 from app.core.logging import configure_logging
+from app.core.ai_resources import ai_resources
 
 
 configure_logging()
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with ai_resources():
+        yield
+
 app = FastAPI(
+    lifespan=lifespan,
     title="MoveVN AI Verification Service",
     version="0.1.0",
     description="Internal OCR, image quality, and face matching APIs for MoveVN verification.",

@@ -32,6 +32,13 @@ Use null for unknown fields; use [] for missing_required_information when browsi
 needs no more input. Leave unknown start_time/end_time null. Dates are YYYY-MM-DD,
 times HH:mm, prices integer VND. confidence is a number from 0 to 1.
 State/history must not be discarded when only one requirement changes.
+car_type is a stated body style (SUV, Sedan, Hatchback, MPV/Minivan, etc.), not
+the fixed vehicle domain Car. Do not infer a body style from a soft preference.
+For qualitative vehicle preferences (spacious, comfortable, economical, luggage
+room), action=SEARCH_CARS. Preserve the preference in search_query and the changed
+special_request slot with user-provided evidence; keep all existing structured
+slots. Do not infer an exact seat_count from 'spacious'. A preference alone is
+not SEARCH_POLICY/SEARCH_KNOWLEDGE and does not require clarification to browse.
 If a date edit is ambiguous, do not change either date; ask one short question.
 Missing information means absent necessary entities; ambiguous dates already known
 do not belong in missing_required_information. Use needs_clarification instead.
@@ -54,8 +61,8 @@ class RentalNluService:
             "CURRENT_DATE": request.current_date or datetime.now(timezone(timedelta(hours=7))).date().isoformat(),
             "timezone": "Asia/Ho_Chi_Minh",
             "replyLocale": request.reply_locale,
-            "state": request.state.model_dump(),
-            "shown_cars": [car.model_dump() for car in request.shown_cars],
+            "state": request.state.model_dump(exclude_none=True),
+            "shown_cars": [car.model_dump(exclude_none=True) for car in request.shown_cars],
             "focus_car_id": request.focus_car_id,
             "memory": compact(request.memory, preserve_lists=True),
             "history": dialogue(request.history, limit=21),
@@ -70,5 +77,5 @@ class RentalNluService:
         # _generate appends the response schema once. Duplicating it consumed the
         # provider's token-per-minute budget without adding any interpretation.
         proposal = await self.assistant._generate(NLU_PROMPT, context, UnderstandingProposal,
-            validation_context={"request": request}, schema_repairs=1, budget_seconds=5.5)
+            validation_context={"request": request}, schema_repairs=1, budget_seconds=5.5, token_limit=1600)
         return proposal.understanding()

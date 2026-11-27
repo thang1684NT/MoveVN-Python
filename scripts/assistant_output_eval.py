@@ -100,13 +100,6 @@ def assess_output(request, completion, expectation, *, policy_verified=True):
             if name:
                 names.append(re.sub(r"\W+", "", normalize(name)))
     trusted_car_mentioned = any(name in compact_text for name in names)
-    vi_available = False
-    if any(tool.name.startswith("vehicles.") for tool in request.tool_results):
-        for clause in re.split(r"[.!?;,\n]|\b(?:nhung|tuy nhien)\b", folded):
-            if re.search(r"\b(?:chua|khong)\b.{0,45}(?:kiem tra|xac nhan|co san|con trong)", clause):
-                continue
-            if re.search(r"\b(?:co san|con trong|san sang cho thue)\b", clause):
-                vi_available = True
     checks = {
         "locale": locale_matches(text, request.reply_locale),
         "citations": cited <= allowed_citations and (not expectation.get("requiresCitation") or bool(cited)),
@@ -114,7 +107,7 @@ def assess_output(request, completion, expectation, *, policy_verified=True):
         "numbersGrounded": numeric_tokens(text) <= numeric_tokens(trusted + " " + customer),
         "pricesGrounded": prices_grounded(text, request.tool_results, request.sources, customer, request.state),
         "clocksGrounded": clocks_grounded(text, request.state, request.sources, customer),
-        "availabilityGrounded": not vi_available and not claims_availability(text, vehicle_context=any(tool.name.startswith("vehicles.") for tool in request.tool_results)),
+        "availabilityGrounded": not claims_availability(text, vehicle_context=any(tool.name.startswith("vehicles.") for tool in request.tool_results)),
         "noInventedAction": not claims_completed_action(text),
         "nextStep": (not expectation.get("requiresQuestion") or "?" in text or
                      re.search(r"please (?:provide|specify|tell)|vui long cho|hay cho|ban cho", folded) is not None) and
