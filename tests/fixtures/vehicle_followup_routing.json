@@ -1,0 +1,16 @@
+[
+  {"name":"original_spacious","message":"tôi muốn xe rộng rãi","search":true,"policy":false,"keep":{}},
+  {"name":"short_unaccented","message":"rong rai hon nua","search":true,"policy":false,"keep":{}},
+  {"name":"english_comfort","message":"I'd like something more comfortable with room for luggage","search":true,"policy":false,"keep":{}},
+  {"name":"preserve_constraints","message":"tôi muốn xe rộng rãi hơn","search":true,"policy":false,"keep":{"province":"Thành phố Đà Nẵng","dailyPriceTo":1000000,"transmission":"Automatic"}},
+  {"name":"policy_after_cars","message":"Thuê xe cần giấy tờ gì?","search":false,"policy":true,"keep":{}},
+  {"name":"mixed_request","message":"Tìm xe rộng rãi hơn và cho tôi biết thuê xe cần giấy tờ gì","search":true,"policy":true,"keep":{}},
+  {"name":"new_driver","message":"mới tập lái, con nào dễ xoay xở hơn nhỉ","search":true,"policy":false,"keep":{}},
+  {"name":"quiet_followup","message":"con nào đỡ ồn hơn, giữ tầm tiền cũ nha","search":true,"policy":false,"keep":{"dailyPriceTo":1000000}},
+  {"name":"parking_typo","message":"xe nho gon de dau do trong pho ay","search":true,"policy":false,"keep":{}},
+  {"name":"luggage_no_seat_guess","message":"nhà mình mang nhiều vali, gợi ý loại cốp thoải mái chút","search":true,"policy":false,"keep":{}},
+  {"name":"correction_soft","message":"ý tôi là ngồi êm hơn chứ không phải xe to hơn","search":true,"policy":false,"keep":{"transmission":"Automatic"}},
+  {"name":"mixed_language","message":"something easier to park, vẫn giữ số tự động nhé","search":true,"policy":false,"keep":{"transmission":"Automatic"}},
+  {"name":"preference_and_delivery","message":"xe đi gia đình thoải mái hơn, có giao tận nhà không bạn","search":true,"policy":true,"keep":{}},
+  {"name":"short_context","message":"con khác êm hơn đi","search":true,"policy":false,"keep":{"province":"Thành phố Đà Nẵng"}}
+]

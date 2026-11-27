@@ -19,11 +19,13 @@ class VehicleQueryParserService:
         provider_service: AiProviderService | None = None,
     ) -> None:
         self._runtime_config_service = runtime_config_service or AiRuntimeConfigService()
+        self.last_runtime_config = None
         self._provider_service = provider_service or AiProviderService()
 
     async def parse(self, query: str) -> ParsedVehicleQuery:
         settings = get_settings()
         runtime_config = await self._runtime_config_service.get("query_parser")
+        self.last_runtime_config = runtime_config
         provider = str(runtime_config.get("provider") if runtime_config else settings.ai_query_parser_provider)
         if provider.lower() != "rule_based":
             parsed = await self._parse_with_llm(query, runtime_config)

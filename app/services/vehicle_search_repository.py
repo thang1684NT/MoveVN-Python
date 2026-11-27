@@ -4,14 +4,18 @@ from dataclasses import dataclass
 import re
 from typing import Any
 
+from unidecode import unidecode
+
 try:
     import asyncpg
 except ModuleNotFoundError:  # pragma: no cover - keeps the service bootable before dependency install.
     asyncpg = None
 
 from app.core.config import get_settings
+from app.core.ai_resources import vehicle_search_connection
 from app.schemas.ai import ParsedVehicleQuery, VehicleSearchRequest
 from app.services.vehicle_ai_utils import get_db_dsn, json_safe, normalize_features
+from app.services.vehicle_filter_values import normalize_filters
 
 
 @dataclass
@@ -19,6 +23,18 @@ class SearchCandidate:
     vehicle_id: int
     vector_score: float
     vehicle: dict[str, Any]
+
+
+_VN_ACCENTS = "ăâđêôơưàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọôồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ"
+_VN_ASCII = "aadeoouaaaaaaaaaaaaaaaeeeeeeeeeeiiiiiooooooooooooooouuuuuuuuuuyyyyy"
+
+
+def _accent_fold(column: str) -> str:
+    return f"translate(LOWER({column}), '{_VN_ACCENTS}', '{_VN_ASCII}')"
+
+
+def _fold_term(value: str) -> str:
+    return unidecode(value).lower().strip()
 
 
 class VehicleSearchRepository:
@@ -44,22 +60,28 @@ class VehicleSearchRepository:
             args.append(value)
             return f"${len(args)}"
 
-        filters = parsed.filters
+        filters = normalize_filters(parsed.filters)
+        if seat_count := filters.get("seat_count"):
+            clauses.append(f"vmv.seat_count = {add_arg(seat_count)}")
         if seats_min := filters.get("seats_min"):
             clauses.append(f"vmv.seat_count >= {add_arg(int(seats_min))}")
-        if price_max := filters.get("price_max"):
+        if (price_max := filters.get("price_max")) is not None:
             clauses.append(f"v.price_per_day <= {add_arg(float(price_max))}")
+        if (price_min := filters.get("price_min")) is not None:
+            clauses.append(f"v.price_per_day >= {add_arg(float(price_min))}")
         if vehicle_type := filters.get("vehicle_type"):
             if str(vehicle_type).lower() == "motorbike":
                 clauses.append("v.vehicle_type IN ('Motorbike', 'Motorcycle')")
             else:
                 clauses.append(f"LOWER(v.vehicle_type) = LOWER({add_arg(vehicle_type)})")
         if transmission := filters.get("transmission"):
-            clauses.append(f"LOWER(vmv.transmission) = LOWER({add_arg(transmission)})")
+            clauses.append(f"vmv.transmission = ANY({add_arg(transmission.split(','))}::text[])")
         if fuel_type := filters.get("fuel_type"):
-            clauses.append(f"LOWER(vmv.fuel_type) = LOWER({add_arg(fuel_type)})")
+            clauses.append(f"vmv.fuel_type = ANY({add_arg(fuel_type.split(','))}::text[])")
+        if body_type := filters.get("body_type"):
+            clauses.append(f"vmv.body_type = ANY({add_arg(body_type.split(','))}::text[])")
         if bike_type := filters.get("bike_type"):
-            clauses.append(f"LOWER(vmv.bike_type) = LOWER({add_arg(bike_type)})")
+            clauses.append(f"vmv.bike_type = ANY({add_arg(bike_type.split(','))}::text[])")
         capacity = str(filters.get("engine_capacity") or "").strip()
         if re.fullmatch(r"\d{2,4}", capacity):
             clauses.append(
@@ -68,9 +90,9 @@ class VehicleSearchRepository:
         province = request.filters.province or filters.get("province")
         district = request.filters.district or filters.get("district")
         if province:
-            clauses.append(f"LOWER(a.province) LIKE LOWER({add_arg('%' + province + '%')})")
+            clauses.append(f"{_accent_fold('a.province')} LIKE {add_arg('%' + _fold_term(province) + '%')}")
         if district:
-            clauses.append(f"LOWER(a.district) LIKE LOWER({add_arg('%' + district + '%')})")
+            clauses.append(f"{_accent_fold('a.district')} LIKE {add_arg('%' + _fold_term(district) + '%')}")
         if settings.ai_vector_similarity_threshold is not None:
             clauses.append(
                 f"(1 - (ve.embedding <=> $1::vector)) >= "
@@ -122,11 +144,8 @@ ORDER BY ve.embedding <=> $1::vector
 LIMIT {limit_placeholder};
 """
 
-        connection = await asyncpg.connect(db_dsn)
-        try:
+        async with vehicle_search_connection(asyncpg, db_dsn) as connection:
             rows = await connection.fetch(sql, *args)
-        finally:
-            await connection.close()
 
         candidates: list[SearchCandidate] = []
         for row in rows:

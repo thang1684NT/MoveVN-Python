@@ -2,13 +2,20 @@ from __future__ import annotations
 
 import json
 import re
+import asyncio
+import logging
 from typing import Any
+
+from unidecode import unidecode
 
 from app.core.config import get_settings
 from app.schemas.ai import VehicleRerankRequest, VehicleSearchItem
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
 from app.services.vehicle_ai_utils import motorbike_type_label, normalize_features
+from app.services.vehicle_filter_values import normalize_filters, VOCABULARY, key
+
+logger = logging.getLogger(__name__)
 
 
 class VehicleRerankService:
@@ -18,16 +25,66 @@ class VehicleRerankService:
         provider_service: AiProviderService | None = None,
     ) -> None:
         self._runtime_config_service = runtime_config_service or AiRuntimeConfigService()
+        self.last_runtime_config = None
         self._provider_service = provider_service or AiProviderService()
+        self.last_mode = "not_run"
+
+    @staticmethod
+    def is_simple_request(request: VehicleRerankRequest) -> bool:
+        """Only bypass the LLM when every word is a known filter/name or request filler.
+
+        Unknown preferences, comparisons and negations stay on the LLM path.
+        Both the original and parsed query are checked to retain user intent.
+        """
+        known = set("""tim kiem cho toi minh muon can thue xe oto o to may hang loai
+            gia duoi toi da tam khoang tr trieu k ngan nghin vnd dong mot moi ngay
+            cho ghe so tu dong san xang dau dien tai o thanh pho tinh quan huyen
+            tp hcm sai gon saigon ha noi da nang ho chi minh
+            tay ga con cc cm3 car cars motorbike motorcycle scooter manual automatic
+            gasoline diesel electric hybrid petrol seats seat under max price per day
+            find search show me i want need rent rental a an the in at with please
+            from to cho thang nam ngay den tu va and of for budget transmission fuel
+            type city province district pickup""".split())
+        for candidate in request.candidates:
+            vehicle = candidate.get("vehicle") or {}
+            for field in ("brand_name", "model_name", "variant_name", "province", "district"):
+                known.update(re.findall(r"[a-z]+", unidecode(str(vehicle.get(field) or "")).lower()))
+        for field in ("province", "district", "brand", "model", "brand_name", "model_name"):
+            known.update(re.findall(r"[a-z]+", unidecode(str(request.parsed.filters.get(field) or "")).lower()))
+        text = unidecode(request.query + " " + request.parsed.semantic_query).lower()
+        return bool(text.strip()) and set(re.findall(r"[a-z]+", text)) <= known
 
     async def rerank(self, request: VehicleRerankRequest) -> list[VehicleSearchItem]:
         settings = get_settings()
+        filters = normalize_filters(request.parsed.filters)
+        request = request.model_copy(update={
+            "parsed": request.parsed.model_copy(update={"filters": filters}),
+            "candidates": [candidate for candidate in request.candidates
+                           if self.hard_filter_penalty(candidate.get("vehicle") or {}, filters) < 1],
+        })
+        if not request.candidates:
+            self.last_runtime_config = None
+            self.last_mode = "empty"
+            return []
         runtime_config = await self._runtime_config_service.get("vehicle_reranker")
+        self.last_runtime_config = runtime_config
         provider = str(runtime_config.get("provider") if runtime_config else settings.ai_vehicle_reranker_provider)
-        if provider.lower() != "rule_based":
-            reranked = await self._rerank_with_llm(request, runtime_config)
-            if reranked:
-                return reranked
+        mode = settings.ai_vehicle_rerank_mode
+        use_llm = provider.lower() != "rule_based" and mode != "rule_based"
+        if mode == "adaptive" and self.is_simple_request(request):
+            use_llm = False
+        self.last_mode = "rule_based"
+        if use_llm:
+            try:
+                async with asyncio.timeout(settings.ai_vehicle_rerank_timeout_seconds):
+                    reranked = await self._rerank_with_llm(request, runtime_config)
+                if reranked:
+                    self.last_mode = "llm"
+                    return reranked
+                self.last_mode = "rule_based_fallback"
+            except TimeoutError:
+                self.last_mode = "rule_based_timeout"
+                logger.info("Vehicle LLM rerank timed out; using vector and filter scores.")
 
         hard_filters = request.parsed.filters
         scored: list[VehicleSearchItem] = []
@@ -143,12 +200,23 @@ class VehicleRerankService:
     @staticmethod
     def hard_filter_penalty(vehicle: dict[str, Any], filters: dict[str, Any]) -> float:
         penalty = 0.0
+        exact = filters.get("seat_count")
+        if exact is not None and vehicle.get("seat_count") != exact:
+            return 1.0
         seats_min = filters.get("seats_min")
-        if seats_min and vehicle.get("seat_count") and int(vehicle["seat_count"]) < int(seats_min):
+        if seats_min and (vehicle.get("seat_count") is None or int(vehicle["seat_count"]) < int(seats_min)):
             penalty += 1.0
         price_max = filters.get("price_max")
-        if price_max and vehicle.get("price_per_day") and float(vehicle["price_per_day"]) > float(price_max):
+        if price_max is not None and (vehicle.get("price_per_day") is None or float(vehicle["price_per_day"]) > float(price_max)):
             penalty += 1.0
+        price_min = filters.get("price_min")
+        if price_min is not None and (vehicle.get("price_per_day") is None or float(vehicle["price_per_day"]) < float(price_min)):
+            penalty += 1.0
+        for field in VOCABULARY:
+            if wanted := filters.get(field):
+                actual = VOCABULARY[field].get(key(vehicle.get(field) or ""))
+                if actual not in wanted.split(","):
+                    return 1.0
         return penalty
 
     @staticmethod

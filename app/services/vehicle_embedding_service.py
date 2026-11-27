@@ -3,7 +3,9 @@ from __future__ import annotations
 import hashlib
 import math
 import re
-from typing import Any
+import time
+from collections import OrderedDict
+from typing import Any, ClassVar
 
 try:
     import asyncpg
@@ -11,6 +13,7 @@ except ModuleNotFoundError:  # pragma: no cover - keeps the service bootable bef
     asyncpg = None
 
 from app.core.config import get_settings
+from app.core.ai_resources import shared_ai_request
 from app.schemas.ai import (
     EmbedResponse,
     VehicleBatchReindexRequest,
@@ -23,13 +26,18 @@ from app.services.vehicle_ai_utils import get_db_dsn, motorbike_type_label, norm
 
 
 class VehicleEmbeddingService:
+    # Shared across request-scoped service instances. Only vectors and hashes are
+    # retained; vehicle availability/prices are never cached here.
+    _cache: ClassVar[OrderedDict[tuple, tuple[float, EmbedResponse]]] = OrderedDict()
     def __init__(
         self,
         runtime_config_service: AiRuntimeConfigService | None = None,
         provider_service: AiProviderService | None = None,
     ) -> None:
         self._runtime_config_service = runtime_config_service or AiRuntimeConfigService()
+        self.last_runtime_config = None
         self._provider_service = provider_service or AiProviderService()
+        self.last_cache_status = "disabled"
 
     async def get_embedding_identity(self) -> tuple[str, int]:
         """Resolve the configured vector identity without calling the embedding API."""
@@ -42,8 +50,10 @@ class VehicleEmbeddingService:
         return model, settings.ai_embedding_dimension
 
     async def embed(self, text: str, model: str | None = None) -> EmbedResponse:
+        self.last_cache_status = "disabled"
         settings = get_settings()
         runtime_config = await self._runtime_config_service.get("embedding")
+        self.last_runtime_config = runtime_config
         selected_model = (
             model
             or (runtime_config.get("model") if runtime_config else None)
@@ -53,14 +63,37 @@ class VehicleEmbeddingService:
         api_key = runtime_config.get("apiKey") if runtime_config else settings.ai_gemini_api_key
         base_url = runtime_config.get("baseUrl") if runtime_config else settings.ai_gemini_base_url
         if provider.lower() == "gemini" and api_key:
-            provider_embedding = await self._provider_service.embed_with_gemini(
-                text=text,
-                model=selected_model,
-                api_key=str(api_key),
-                base_url=str(base_url),
-            )
-            if provider_embedding is not None:
+            cache_enabled = settings.ai_embedding_cache_max_entries > 0 and settings.ai_embedding_cache_ttl_seconds > 0
+            self.last_cache_status = "miss" if cache_enabled else "disabled"
+            cache_key = (provider.lower(), selected_model, settings.ai_embedding_dimension, base_url,
+                         hashlib.sha256(str(api_key).encode()).hexdigest(),
+                         hashlib.sha256(text.encode()).hexdigest())
+            now = time.monotonic()
+            # Settings can change between requests; honor disabled/reduced limits.
+            for key, (created, _) in list(self._cache.items()):
+                if now - created >= settings.ai_embedding_cache_ttl_seconds:
+                    self._cache.pop(key, None)
+            while len(self._cache) > settings.ai_embedding_cache_max_entries:
+                self._cache.popitem(last=False)
+            cached = self._cache.get(cache_key) if cache_enabled else None
+            if cached:
+                self._cache.move_to_end(cache_key)
+                self.last_cache_status = "hit"
+                return cached[1].model_copy(deep=True)
+            async def generate():
+                provider_embedding = await self._provider_service.embed_with_gemini(
+                    text=text, model=selected_model, api_key=str(api_key), base_url=str(base_url))
+                if provider_embedding is None:
+                    raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
+                if cache_enabled:
+                    self._cache[cache_key] = (time.monotonic(), provider_embedding.model_copy(deep=True))
+                    self._cache.move_to_end(cache_key)
+                    while len(self._cache) > settings.ai_embedding_cache_max_entries:
+                        self._cache.popitem(last=False)
                 return provider_embedding
+
+            generated = await shared_ai_request(("embedding", cache_key), generate) if cache_enabled else await generate()
+            return generated.model_copy(deep=True)
 
         if provider.lower() != "local":
             raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")

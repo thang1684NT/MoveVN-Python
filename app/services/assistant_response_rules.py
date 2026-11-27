@@ -8,6 +8,11 @@ from app.services.policy_query import normalize
 
 def claims_availability(text, *, vehicle_context=True):
     for clause in re.split(r"[.!?;,\n]|\b(?:but|however|and|nhung|tuy nhien)\b", normalize(text)):
+        # Mentioning a future check is not a claim that a car is available.
+        # Remove only its scoped object, not the rest of the sentence: a later
+        # independent claim must still be rejected.
+        clause = re.sub(r"\b(?:de |se |co the )?kiem tra\s+(?:xem\s+|lieu\s+)?(?:xe\s+)?(?:con trong|co san)(?:\s+khong)?\b", "", clause)
+        clause = re.sub(r"\bcheck\s+(?:whether|if|which)\s+(?:(?:the|a|this|that|these|your)\s+)?(?:cars?|vehicles?)\s+(?:(?:is|are|still)\s+)?available\b", "", clause)
         if re.search(r"(?:cannot|can't|not yet|unable|chua the|khong the|chua (?:duoc )?(?:kiem tra|xac nhan)).{0,80}(?:availab|car|vehicle|xe|lich trong|co san|con trong)", clause):
             continue
         if re.search(r"(?:cars?|vehicles?)\s+(?:are |is |still )?available|available\s+(?:cars?|vehicles?)|no\s+(?:matching )?cars?|fully booked|(?:con|het)\s+xe|xe\s+(?:con trong|san sang)", clause):
@@ -166,8 +171,8 @@ def safe_catalog_response(locale, state, tool_results):
                 "Availability still needs to be checked; your booking has not been changed." if locale == "en" else
                 f"Tiêu chí tìm xe giữ ngày nhận {dates['startAt']} và ngày trả {dates['endAt']}{extra}. "
                 "Lịch trống vẫn cần kiểm tra; đơn thuê của bạn chưa được thay đổi.")
-    return ("These are catalog options. Availability for your rental dates has not been checked yet; choose a car to check."
-            if locale == "en" else "Đây là các lựa chọn trong danh mục xe. Lịch trống cho chuyến thuê chưa được kiểm tra; bạn chọn xe để mình kiểm tra tiếp nhé.")
+    return ("Take a look at the cars below. Availability has not been checked yet; choose one and I can check it for your rental dates."
+            if locale == "en" else "Bạn xem các xe bên dưới nhé. Mình chưa kiểm tra lịch trống; chọn được chiếc nào, mình sẽ kiểm tra theo ngày bạn thuê.")
 
 
 def blocked_question_satisfied(text, state):

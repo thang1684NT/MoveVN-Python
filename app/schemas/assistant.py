@@ -1,6 +1,10 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
+import re
+from datetime import datetime, timezone, timedelta
+from unidecode import unidecode
+from app.services.vehicle_filter_values import normalize_category, normalize_filters, category_mentions
 from pydantic.alias_generators import to_camel
 
 
@@ -31,12 +35,42 @@ class ToolCall(AssistantModel):
     @model_validator(mode="after")
     def allowed_arguments(self):
         allowed = {
-            "vehicles.search": {"keyword", "type", "province", "priceFrom", "priceTo", "dailyPriceTo", "startDate", "endDate", "page", "seatCount", "transmission", "fuelType", "sortBy"},
+            "vehicles.search": {"keyword", "type", "province", "district", "priceFrom", "priceTo", "dailyPriceTo", "startDate", "endDate", "page", "seatCount", "transmission", "fuelType", "bodyType", "sortBy"},
             "bookings.mine": {"page"},
             "promotions.list": set(),
         }.get(self.name, {"id"})
         if self.arguments.keys() - allowed:
             raise ValueError("Unsupported tool arguments")
+        if self.name == "vehicles.search":
+            for field, target in {"type": "vehicle_type", "fuelType": "fuel_type", "transmission": "transmission", "bodyType": "body_type"}.items():
+                if self.arguments.get(field) is not None:
+                    self.arguments[field] = normalize_category(self.arguments[field], target, expand_automatic=False)
+            if self.arguments.get("seatCount") is not None:
+                seats = normalize_filters({"seat_count": self.arguments["seatCount"]})
+                self.arguments["seatCount"] = (">=" + str(seats["seats_min"])) if "seats_min" in seats else str(seats["seat_count"])
+            for field in ("province", "district", "keyword"):
+                if isinstance(self.arguments.get(field), str):
+                    self.arguments[field] = self.arguments[field].strip()
+            for field in ("priceFrom", "priceTo", "dailyPriceTo"):
+                if self.arguments.get(field) is not None:
+                    self.arguments[field] = normalize_filters({"price_max": self.arguments[field]})["price_max"]
+            if self.arguments.get("priceFrom") is not None and self.arguments.get("priceTo") is not None and self.arguments["priceFrom"] > self.arguments["priceTo"]:
+                raise ValueError("Minimum price exceeds maximum price")
+            dates = {}
+            for field in ("startDate", "endDate"):
+                if self.arguments.get(field) is not None:
+                    raw = self.arguments[field]
+                    if not isinstance(raw, str):
+                        raise ValueError("Search date must be ISO text")
+                    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    if len(raw) == 10:
+                        parsed = parsed.replace(hour=8)  # browsing default, not a confirmed booking time
+                    if parsed.tzinfo is None:
+                        parsed = parsed.replace(tzinfo=timezone(timedelta(hours=7)))
+                    dates[field] = parsed
+                    self.arguments[field] = parsed.isoformat()
+            if len(dates) == 2 and dates["endDate"] <= dates["startDate"]:
+                raise ValueError("Return date must follow pickup date")
         return self
 
 
@@ -44,6 +78,56 @@ class Plan(AssistantModel):
     query: str = Field(min_length=1, max_length=2000)
     tools: list[ToolCall] = Field(max_length=3)
     policy_query: str | None = Field(default=None, min_length=1, max_length=2000)
+    intent: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def search_intent_has_catalog_lookup(self, info: ValidationInfo):
+        if self.intent == "VEHICLE_SEARCH" and not any(tool.name == "vehicles.search" for tool in self.tools):
+            raise ValueError("Vehicle search intent requires vehicles.search, not policy-only retrieval")
+        request = (info.context or {}).get("request")
+        if request is not None:
+            filters = (request.state or {}).get("activeFilters") or {}
+            for field, target in {"fuelType": "fuel_type", "transmission": "transmission", "bodyType": "body_type"}.items():
+                explicit = category_mentions(request.history[-1].content, target)
+                # Only reject a contradiction we can prove. Novel wording is a
+                # semantic proposal, not an invalid response just because it is
+                # absent from the alias vocabulary. Backend evidence handling
+                # preserves confirmed constraints and can ask for clarification.
+                if not explicit:
+                    continue
+                expected = ",".join(sorted(explicit))
+                for tool in self.tools:
+                    if tool.name != "vehicles.search":
+                        continue
+                    proposed = tool.arguments.get(field)
+                    if explicit and proposed is None:
+                        raise ValueError("Catalog filter disagrees with explicit evidence: " + field)
+                    if proposed is not None:
+                        wanted = set(normalize_category(expected, target).split(","))
+                        actual = set(normalize_category(proposed, target).split(","))
+                        if actual != wanted:
+                            raise ValueError("Catalog filter disagrees with explicit evidence: " + field)
+            user_text = unidecode(" ".join(item.content for item in request.history if item.role == "user")).lower()
+            # Seats shown in car cards are facts, not customer requirements. Only
+            # explicit user counts or existing structured filters justify a cap.
+            spoken = {1: ("one", "mot"), 2: ("two", "hai"), 3: ("three", "ba"),
+                      4: ("four", "bon"), 5: ("five", "nam"), 6: ("six", "sau"),
+                      7: ("seven", "bay"), 8: ("eight", "tam"), 9: ("nine", "chin"),
+                      10: ("ten", "muoi"), 11: ("eleven", "muoi mot"), 12: ("twelve", "muoi hai")}
+            known = {str(filters[key]) for key in ("seatCount", "seatsMin", "seat_count") if filters.get(key) is not None}
+            for tool in self.tools:
+                count = tool.arguments.get("seatCount") if tool.name == "vehicles.search" else None
+                if count is None or str(count) in known:
+                    continue
+                count_text = str(count).removeprefix(">=").strip()
+                if count_text in known:
+                    continue
+                number = int(count_text) if count_text.isdigit() else -1
+                tokens = [re.escape(count_text), *(re.escape(word) for word in spoken.get(number, ()))]
+                pattern = r"(?<!\w)(?:" + "|".join(tokens) + r")\s*[- ]?\s*(?:cho|ghe|c|seats?|seaters?|nguoi|people|passengers?)(?!\w)"
+                if not re.search(pattern, user_text):
+                    raise ValueError("Unproven seat count: qualitative preferences do not specify a numeric seat requirement")
+        return self
 
     @field_validator("query")
     @classmethod
@@ -90,6 +174,7 @@ class RetrievalHit(SourceReference, PolicyMetadata):
 class Source(RetrievalHit):
     title: str
     slug: str
+    content_type: str | None = Field(default=None, exclude_if=lambda value: value is None)
     retrieved_at: str | None = None
 
 
