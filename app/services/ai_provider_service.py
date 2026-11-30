@@ -129,6 +129,10 @@ class AiProviderService:
         elif provider_key == "openrouter":
             selected_api_key = api_key or settings.ai_openrouter_api_key
             selected_base_url = base_url or settings.ai_openrouter_base_url
+        elif provider_key == "orcarouter":
+            # Routed entirely by the admin provider row: base URL and key come from the DB.
+            selected_api_key = api_key
+            selected_base_url = base_url
         else:
             return ChatCompletionResult(None, f"Unsupported provider: {provider}")
 
@@ -144,7 +148,7 @@ class AiProviderService:
                     "response_format": {"type": "json_object"},
                 }
                 if max_tokens:
-                    payload["max_tokens" if provider_key == "openrouter" else "max_completion_tokens"] = max_tokens
+                    payload["max_tokens" if provider_key in ("openrouter", "orcarouter") else "max_completion_tokens"] = max_tokens
                 if top_p is not None:
                     payload["top_p"] = top_p
                 if reasoning_effort is not None and provider_key == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:

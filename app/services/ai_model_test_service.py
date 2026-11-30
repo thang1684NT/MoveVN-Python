@@ -40,7 +40,7 @@ class AiModelTestService:
                     message = f"Fallback -> config {assistant.last_config.get('taskConfigId')}: {provider}/{selected_model}. {message}"
             except AssistantError as exc:
                 ok, message = False, exc.code
-        elif provider in {"groq", "openrouter"} or (provider == "gemini" and "embed" not in purpose):
+        elif provider in {"groq", "openrouter", "orcarouter"} or (provider == "gemini" and "embed" not in purpose):
             result = await self._provider_service.chat_completion_result(
                 provider=request.provider,
                 model=request.model,
@@ -70,6 +70,8 @@ class AiModelTestService:
             )
             ok = result is not None
             message = "Gemini embedding responded." if ok else "Gemini call failed or API key is missing."
+        else:
+            ok, message = False, f"Unsupported provider: {request.provider}"
 
         return ModelTestResponse(
             ok=ok,
