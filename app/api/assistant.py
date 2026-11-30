@@ -81,6 +81,17 @@ async def index_policies(after_id: int = 0):
         raise HTTPException(503, "AI_EMBEDDING_UNAVAILABLE") from exc
 
 
+@router.post("/index/policies/{page_id}")
+async def index_policy_page(page_id: int):
+    if page_id <= 0:
+        raise HTTPException(422, "INVALID_CMS_PAGE_ID")
+    try:
+        return await PolicyIndexService().sync_page(page_id)
+    except Exception as exc:
+        logger.warning("Policy page indexing failed type=%s", type(exc).__name__)
+        raise HTTPException(503, "AI_EMBEDDING_UNAVAILABLE") from exc
+
+
 @router.post("/complete", response_model=Completion)
 async def complete(request: CompletionRequest, assistant: AssistantService = Depends(service)) -> Completion:
     try:
