@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.schemas.assistant import (Completion, CompletionRequest, Plan, PlanRequest, RetrievalHit,
                                    RetrievalRequest, ToolCall, Verification, VerificationRequest)
 from app.services.vehicle_filter_values import category_mentions
-from app.services.ai_provider_service import AiProviderService
+from app.services.ai_provider_service import AiProviderService, CHAT_PROVIDERS
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
 from app.services.rental_semantics import RENTAL_SEMANTICS
 from app.services.assistant_voice import ASSISTANT_VOICE
@@ -239,7 +239,7 @@ class AssistantService:
 
         async def invoke(config):
             provider, model, key = (str(config.get(name) or "").strip() for name in ("provider", "model", "apiKey"))
-            if provider.lower() not in {"groq", "gemini", "openrouter"} or not model or not key:
+            if provider.lower() not in CHAT_PROVIDERS or not model or not key:
                 raise AssistantError("AI_UNAVAILABLE")
             if config.get("responseFormat", "json_object") != "json_object":
                 raise AssistantError("AI_UNAVAILABLE")

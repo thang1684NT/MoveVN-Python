@@ -135,6 +135,54 @@ def test_timeout_reserves_time_for_backup():
     assert calls == [1, 2]
 
 
+def test_explicit_attempt_timeout_is_not_divided_by_the_number_of_fallback_keys(monkeypatch):
+    from contextlib import asynccontextmanager
+    import app.services.ai_task_executor as executor
+
+    limits, calls = [], []
+
+    @asynccontextmanager
+    async def capture_timeout(seconds):
+        limits.append(seconds)
+        yield
+
+    monkeypatch.setattr(executor.asyncio, "timeout", capture_timeout)
+
+    async def invoke(candidate):
+        calls.append(candidate["providerKeyId"])
+        if len(calls) < 5:
+            raise AssistantError("AI_TIMEOUT")
+        return "backup"
+
+    chain = {"configs": [config(keys=(11, 12, 13, 14), timeoutSeconds=30),
+                         config(2, 2, keys=(21,), timeoutSeconds=30)]}
+    assert run(execute_ai_task("vehicle_reranker", chain, invoke, budget_seconds=30,
+                              attempt_timeout_seconds=10)) == "backup"
+    assert calls == [11, 12, 13, 14, 21]
+    assert limits == [10] * 5
+
+
+def test_explicit_attempt_timeout_still_respects_admin_and_overall_limits(monkeypatch):
+    from contextlib import asynccontextmanager
+    import app.services.ai_task_executor as executor
+
+    limits = []
+
+    @asynccontextmanager
+    async def capture_timeout(seconds):
+        limits.append(seconds)
+        yield
+
+    monkeypatch.setattr(executor.asyncio, "timeout", capture_timeout)
+    assert run(execute_ai_task("vehicle_reranker", config(timeoutSeconds=2), AsyncMock(return_value="ok"),
+                              budget_seconds=30, attempt_timeout_seconds=10)) == "ok"
+    assert limits == [2]
+    limits.clear()
+    assert run(execute_ai_task("vehicle_reranker", config(timeoutSeconds=30), AsyncMock(return_value="ok"),
+                              budget_seconds=0.05, attempt_timeout_seconds=10)) == "ok"
+    assert 0 < limits[0] <= 0.05
+
+
 @pytest.mark.parametrize("bad", [None, "", "not-json", '{"content":""}', '{"content":7}'])
 def test_completion_preserves_prompt_history_evidence_and_schema_across_providers(bad):
     cfg = runtime()

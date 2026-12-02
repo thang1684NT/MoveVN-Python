@@ -142,16 +142,20 @@ def ordered_configs(runtime):
 
 
 async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failure=False, budget_seconds=22,
-                          minimum_attempt_seconds=0):
+                          minimum_attempt_seconds=0, attempt_timeout_seconds=None):
     configs = ordered_configs(runtime)
     cooldowns = _cooldowns()
     attempts = []
     for index, config in enumerate(configs):
         if config.get("isAvailable") is False:
             continue
+        if config.get("apiKeys") == [] and not config.get("apiKey"):
+            continue
         keys = config.get("apiKeys") or [{"id": config.get("providerKeyId"), "apiKey": config.get("apiKey")}]
         for key in keys:
             candidate = {**config, "apiKey": key.get("apiKey"), "providerKeyId": key.get("id")}
+            candidate["providerKeyName"] = key.get("name") or (
+                config.get("providerKeyName") if key.get("id") == config.get("providerKeyId") else None)
             attempts.append((index, candidate))
     deadline = time.monotonic() + budget_seconds
     last_error = AssistantError("AI_UNAVAILABLE")
@@ -180,11 +184,16 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
             remaining = deadline - started
             if remaining <= 0:
                 raise AssistantError("AI_TIMEOUT")
-            available = sum(candidate_index not in rejected_configs and _rate_limit_identity(candidate) not in rate_limited
-                            and _rate_limit_identity(candidate) not in cooldowns for candidate_index, candidate in attempts[attempt - 1:])
-            fair_slice = remaining / max(1, available)
-            timeout = min(float(config.get("timeoutSeconds") or 30), remaining,
-                          max(minimum_attempt_seconds, fair_slice))
+            if attempt_timeout_seconds is not None:
+                # An explicit per-request limit must not shrink as more keys are added.
+                # The caller's overall deadline and a shorter Admin timeout still apply.
+                timeout = min(float(config.get("timeoutSeconds") or 30), remaining, attempt_timeout_seconds)
+            else:
+                available = sum(candidate_index not in rejected_configs and _rate_limit_identity(candidate) not in rate_limited
+                                and _rate_limit_identity(candidate) not in cooldowns for candidate_index, candidate in attempts[attempt - 1:])
+                fair_slice = remaining / max(1, available)
+                timeout = min(float(config.get("timeoutSeconds") or 30), remaining,
+                              max(minimum_attempt_seconds, fair_slice))
             async with asyncio.timeout(timeout):
                 result = await invoke(copy.deepcopy(config))
         except AssistantError as exc:

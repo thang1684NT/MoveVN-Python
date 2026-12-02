@@ -26,7 +26,10 @@ Mặc định `AI_VEHICLE_RERANK_MODE=adaptive`:
 - Câu chỉ gồm yêu cầu tìm xe, điều kiện phổ biến, tên xe/khu vực đã biết: dùng
   điểm vector + bộ lọc + điểm khớp từ, không gọi LLM rerank.
 - Từ ngữ chưa nhận diện, ưu tiên, so sánh, phủ định: giữ LLM theo Admin config.
-- LLM quá `AI_VEHICLE_RERANK_TIMEOUT_SECONDS=3`: fallback về điểm vector và bộ lọc.
+- Mỗi lượt gọi LLM có tối đa `AI_VEHICLE_RERANK_TIMEOUT_SECONDS=10` giây,
+  không chia nhỏ theo số key. Timeout hoặc lỗi provider sẽ thử key/config tiếp theo;
+  khi hết chuỗi hoặc hết ngân sách `REQUEST_TIMEOUT_SECONDS`, dùng điểm vector và bộ lọc.
+  Timeout ngắn hơn được đặt trong Admin vẫn được tôn trọng.
 - Không có xe ứng viên: trả rỗng, không gọi LLM.
 
 Đây là nhận diện bảo thủ bằng từ vựng; câu đơn giản dùng cách diễn đạt lạ có thể
@@ -45,7 +48,7 @@ Test các câu này trong chatbot sau khi khởi động lại Python:
 Không coi log `rule_based_timeout` là xác nhận yêu cầu sở thích/phủ định đã được
 đáp ứng đầy đủ. Kiểm tra kết quả và phản hồi cuối trước khi đánh giá chất lượng.
 
-Quay lại cách chọn nhánh cũ: `AI_VEHICLE_RERANK_MODE=llm` và timeout `30`.
+Luôn thử LLM: `AI_VEHICLE_RERANK_MODE=llm`; timeout mỗi lượt mặc định là `10` giây.
 `rule_based` ép tắt LLM rerank. Admin provider `rule_based` luôn được tôn trọng.
 
 ```powershell

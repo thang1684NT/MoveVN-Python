@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.schemas.assistant import AgentCall, AgentStep, StepRequest
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
+from app.services.ai_provider_service import CHAT_PROVIDERS, cerebras_request_options, is_valid_api_base_url
 from app.services.ai_task_executor import (AssistantError, execute_ai_task, ordered_configs,
                                           response_exception, output_validator, validate_output)
 from app.services.rental_semantics import RENTAL_SEMANTICS
@@ -161,7 +162,9 @@ class AgentService:
 
         async def invoke(config):
             provider = str(config.get("provider", "")).lower()
-            if provider not in {"groq", "openrouter", "gemini"} or not config.get("apiKey"):
+            if provider not in CHAT_PROVIDERS or not config.get("apiKey"):
+                raise AssistantError("AI_UNAVAILABLE")
+            if provider in {"orcarouter", "cerebras"} and not is_valid_api_base_url(config.get("baseUrl")):
                 raise AssistantError("AI_UNAVAILABLE")
             if native_tools and not request.force_final and not config.get("supportsTools"):
                 raise AssistantError("AI_UNAVAILABLE")
@@ -172,10 +175,12 @@ class AgentService:
             payload = {
                 "model": model, "messages": messages,
                 "temperature": float(config.get("temperature", 0.1)),
-                "max_completion_tokens" if provider == "groq" else "max_tokens": min(int(config.get("maxTokens") or 2500), 2500),
+                "max_completion_tokens" if provider in {"groq", "cerebras"} else "max_tokens": min(int(config.get("maxTokens") or 2500), 2500),
             }
             if provider == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
                 payload.update(reasoning_effort="low", include_reasoning=False)
+            if provider == "cerebras":
+                payload.update(cerebras_request_options(str(model)))
             if config.get("topP") is not None:
                 payload["top_p"] = config["topP"]
             if config.get("stopSequences"):
@@ -184,9 +189,9 @@ class AgentService:
                 payload["response_format"] = {"type": "json_object"}
             else:
                 payload.update(tools=native_tools, tool_choice="auto", parallel_tool_calls=True)
-            base = config.get("baseUrl") or {
+            base = (config.get("baseUrl") or {
                 "groq": "https://api.groq.com/openai/v1", "openrouter": "https://openrouter.ai/api/v1",
-                "gemini": "https://generativelanguage.googleapis.com/v1beta"}[provider]
+                "gemini": "https://generativelanguage.googleapis.com/v1beta"}.get(provider)).strip()
             if provider == "gemini" and not base.rstrip("/").endswith("/openai"):
                 base = base.rstrip("/") + "/openai"
             async with ai_http_client(timeout=timeout, transport=self.transport) as client:

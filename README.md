@@ -122,3 +122,39 @@ The API contract is ready for:
 
 The current implementation has an OpenCV fallback so endpoints are runnable early. Replace the fallback in
 `app/services/face_service.py` with InsightFace SCRFD + ArcFace for production accuracy.
+
+## Kết nối Cerebras với chatbot và AI Search
+
+1. Tạo API key trong Cerebras Cloud cho project bạn dùng. Hướng dẫn chính thức:
+   [Cerebras API keys](https://inference-docs.cerebras.ai/console/api-keys).
+2. Trong **Admin → Hệ thống AI → Nhà cung cấp**, chọn **Thêm Cerebras** rồi lưu.
+   Preset điền `code=cerebras`, `name=Cerebras`, `baseUrl=https://api.cerebras.ai/v1`.
+3. Vào **Model**, chọn **Thêm Qwen 3.8 27B** và/hoặc **Thêm GPT OSS 120B**, rồi lưu.
+   Mã model tương ứng là `qwen-3.8-27b` và `gpt-oss-120b`. Cả hai preset dùng loại
+   `chat`, bật JSON, Tools và Streaming. Mã model Cerebras không có tiền tố `openai/`.
+4. Vào **API key**, tạo key thuộc provider Cerebras, nhập API key vừa tạo, bật key,
+   đặt priority `1`. Model và key Cerebras được lấy từ cấu hình Admin.
+5. Trong **Định tuyến**, thêm/sửa config cho `vehicle_chatbot`, `query_parser` và
+   `vehicle_reranker`: chọn Cerebras, chọn model, key hoặc Auto theo priority, bật
+   config. Có thể bắt đầu với temperature `0.1`, top-p `1`, max tokens `1500`,
+   `response_format=json_object`, timeout `30` giây.
+6. Với chatbot, **Dùng cùng model hoàn tất** dùng một model cho cả hai vai trò.
+   Bạn cũng có thể chọn Qwen làm model lập bước và OSS 120B làm model hoàn tất;
+   cả hai model phải thuộc cùng provider Cerebras.
+7. Muốn dự phòng giữa hai model, tạo config thứ hai cho cùng tác vụ với priority
+   `2`. Hệ thống thử các key của config đầu trước khi chuyển config tiếp theo.
+8. Khởi động lại backend/Python sau khi cập nhật code, tải lại frontend, rồi lưu
+   và bấm **Test**. **Test fallback** dùng được khi có config dự phòng đang bật.
+   Log thành công phải có `provider=cerebras`, `task_config_id` và `api_key_id`.
+
+Qwen 3.8 dùng `reasoning_effort=none` để ưu tiên phản hồi nhanh. GPT OSS 120B dùng
+`reasoning_effort=low` vì Cerebras không hỗ trợ `none` cho model này. Các request
+JSON/tool calling dùng `stream=false`. Rerank có timeout tối đa 10 giây mỗi lượt,
+trong ngân sách tổng của request; timeout ngắn hơn trong Admin vẫn được tôn trọng.
+
+Giữ nguyên cấu hình **embedding** đang dùng để khớp vector đã lưu; hai model trên
+được dùng cho chatbot, phân tích truy vấn và rerank. `AI_RUNTIME_CONFIG_BASE_URL`
+phải trỏ đến backend mà Python truy cập được để lấy cấu hình Admin.
+
+Tài liệu API: [OpenAI compatibility](https://inference-docs.cerebras.ai/resources/openai),
+[reasoning](https://inference-docs.cerebras.ai/capabilities/reasoning).
