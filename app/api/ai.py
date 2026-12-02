@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from app.core.config import get_settings
 from app.core.security import verify_internal_api_key
+from app.api.assistant import AssistantSearchRoute
 from app.schemas.ai import (
     EmbedRequest,
     EmbedResponse,
@@ -29,6 +30,7 @@ from app.services.vehicle_description_service import (
 router = APIRouter(
     prefix="/ai",
     tags=["ai-search"],
+    route_class=AssistantSearchRoute,
     dependencies=[Depends(verify_internal_api_key)],
 )
 

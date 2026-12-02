@@ -10,6 +10,7 @@ from app.schemas.assistant import RetrievalHit
 from app.services.vehicle_ai_utils import get_db_dsn
 from app.services.vehicle_embedding_service import VehicleEmbeddingService
 from app.services.policy_query import policy_terms
+from app.services.assistant_knowledge import knowledge_topic
 
 logger = logging.getLogger(__name__)
 
@@ -92,13 +93,16 @@ class PolicyIndexService:
         pool, connection = await self._acquire_connection()
         try:
             terms = policy_terms(query)
-            rows = await connection.fetch('SELECT id, version, title, content FROM "CmsPages" WHERE is_active = true')
+            rows = await connection.fetch('SELECT id, version, title, content FROM "CmsPages" WHERE is_active = true AND status = $1', "PUBLISHED")
             from app.services.assistant_service import AssistantService
             normalize = AssistantService._normalize
             candidates = {}
+            requested_topic = knowledge_topic(query)
             for row in rows:
                 for excerpt in chunks(row["content"]):
                     score = sum(term in normalize(excerpt + " " + row["title"]) for term in terms)
+                    if requested_topic and knowledge_topic(row["title"]) == requested_topic:
+                        score += 20
                     if score:
                         candidates[(row["id"], row["version"], excerpt)] = float(score)
             mode = "keyword"
@@ -111,7 +115,7 @@ class PolicyIndexService:
                     matches = await connection.fetch('''
                         WITH compatible AS MATERIALIZED (
                           SELECT c.* FROM assistant_policy_chunks c JOIN "CmsPages" p ON p.id=c.page_id
-                          WHERE p.is_active AND p.version=c.version AND c.embedding_model=$1
+                           WHERE p.is_active AND p.status='PUBLISHED' AND p.version=c.version AND c.embedding_model=$1
                             AND c.embedding_dimension=$2 AND position(c.excerpt in p.content)>0)
                         SELECT page_id,version,excerpt,1-(embedding <=> $3::vector) AS score
                         FROM compatible ORDER BY embedding <=> $3::vector LIMIT 12
@@ -132,25 +136,49 @@ class PolicyIndexService:
     async def sync(self, after_id=0):
         pool, connection = await self._acquire_connection()
         try:
-            rows = await connection.fetch('SELECT id,version,content FROM "CmsPages" WHERE id>$1 AND is_active ORDER BY id LIMIT 1', after_id)
+            rows = await connection.fetch('SELECT id,version,content FROM "CmsPages" WHERE id>$1 AND is_active AND status=$2 ORDER BY id LIMIT 1', after_id, "PUBLISHED")
             for row in rows:
-                digest = hashlib.sha256(row["content"].encode()).hexdigest()
-                model, dimension = await self.embedding.get_embedding_identity()
-                if model.startswith("local-hash"):
-                    raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
-                stored = await connection.fetchval('SELECT content_hash FROM assistant_policy_chunks WHERE page_id=$1 AND version=$2 AND embedding_model=$3 AND embedding_dimension=$4 LIMIT 1', row["id"], row["version"], model, dimension)
-                if stored != digest:
-                    values = []
-                    for number, excerpt in enumerate(chunks(row["content"])):
-                        embedded = await self.embedding.embed(excerpt)
-                        if embedded.model != model or embedded.dimension != dimension:
-                            raise RuntimeError("AI_EMBEDDING_CHANGED")
-                        values.append((row["id"], row["version"], number, digest, excerpt, embedded.model, embedded.dimension,
-                                       "[" + ",".join(map(str, embedded.embedding)) + "]"))
-                    async with connection.transaction():
-                        await connection.execute('DELETE FROM assistant_policy_chunks WHERE page_id=$1 AND embedding_model=$2', row["id"], model)
-                        await connection.executemany('INSERT INTO assistant_policy_chunks VALUES ($1,$2,$3,$4,$5,$6,$7,$8::vector)', values)
-            await connection.execute('DELETE FROM assistant_policy_chunks c WHERE NOT EXISTS (SELECT 1 FROM "CmsPages" p WHERE p.id=c.page_id AND p.is_active AND p.version=c.version)')
+                await self._index_page_row(connection, row)
+            await connection.execute("DELETE FROM assistant_policy_chunks c WHERE NOT EXISTS (SELECT 1 FROM \"CmsPages\" p WHERE p.id=c.page_id AND p.is_active AND p.status='PUBLISHED' AND p.version=c.version)")
             return {"nextId": rows[-1]["id"] if rows else None}
         finally:
             await self._release(pool, connection)
+
+    async def sync_page(self, page_id):
+        """Index one active, published CMS page for the manual admin action."""
+        pool, connection = await self._acquire_connection()
+        try:
+            rows = await connection.fetch(
+                'SELECT id,version,content FROM "CmsPages" WHERE id=$1 AND is_active AND status=$2',
+                page_id, "PUBLISHED")
+            if not rows:
+                # A page may have been unpublished after the admin queued the job.
+                await connection.execute('DELETE FROM assistant_policy_chunks WHERE page_id=$1', page_id)
+                return {"pageId": page_id, "indexed": False, "updated": False}
+            updated = await self._index_page_row(connection, rows[0])
+            return {"pageId": page_id, "indexed": True, "updated": updated}
+        finally:
+            await self._release(pool, connection)
+
+    async def _index_page_row(self, connection, row):
+        digest = hashlib.sha256(row["content"].encode()).hexdigest()
+        model, dimension = await self.embedding.get_embedding_identity()
+        if model.startswith("local-hash"):
+            raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
+        stored = await connection.fetchval(
+            'SELECT content_hash FROM assistant_policy_chunks WHERE page_id=$1 AND version=$2 AND embedding_model=$3 AND embedding_dimension=$4 LIMIT 1',
+            row["id"], row["version"], model, dimension)
+        if stored == digest:
+            return False
+        values = []
+        for number, excerpt in enumerate(chunks(row["content"])):
+            embedded = await self.embedding.embed(excerpt)
+            if embedded.model != model or embedded.dimension != dimension:
+                raise RuntimeError("AI_EMBEDDING_CHANGED")
+            values.append((row["id"], row["version"], number, digest, excerpt, embedded.model, embedded.dimension,
+                           "[" + ",".join(map(str, embedded.embedding)) + "]"))
+        async with connection.transaction():
+            await connection.execute('DELETE FROM assistant_policy_chunks WHERE page_id=$1 AND embedding_model=$2', row["id"], model)
+            if values:
+                await connection.executemany('INSERT INTO assistant_policy_chunks VALUES ($1,$2,$3,$4,$5,$6,$7,$8::vector)', values)
+        return True

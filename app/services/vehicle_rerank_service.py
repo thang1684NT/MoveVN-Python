@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import asyncio
 import logging
 from typing import Any
 
@@ -12,6 +11,7 @@ from app.core.config import get_settings
 from app.schemas.ai import VehicleRerankRequest, VehicleSearchItem
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
+from app.services.ai_task_executor import AssistantError, execute_ai_task
 from app.services.vehicle_ai_utils import motorbike_type_label, normalize_features
 from app.services.vehicle_filter_values import normalize_filters, VOCABULARY, key
 
@@ -75,16 +75,24 @@ class VehicleRerankService:
             use_llm = False
         self.last_mode = "rule_based"
         if use_llm:
+            async def invoke(config):
+                reranked = await self._rerank_with_llm(request, config)
+                if not reranked:
+                    raise AssistantError("AI_INVALID_RESPONSE")
+                self.last_runtime_config = config
+                return reranked
+
             try:
-                async with asyncio.timeout(settings.ai_vehicle_rerank_timeout_seconds):
-                    reranked = await self._rerank_with_llm(request, runtime_config)
-                if reranked:
-                    self.last_mode = "llm"
-                    return reranked
-                self.last_mode = "rule_based_fallback"
-            except TimeoutError:
-                self.last_mode = "rule_based_timeout"
-                logger.info("Vehicle LLM rerank timed out; using vector and filter scores.")
+                reranked = await execute_ai_task("vehicle_reranker", runtime_config or {
+                    "provider": provider, "model": settings.ai_vehicle_reranker_model,
+                }, invoke, budget_seconds=settings.request_timeout_seconds,
+                    attempt_timeout_seconds=settings.ai_vehicle_rerank_timeout_seconds)
+                self.last_mode = "llm"
+                return reranked
+            except AssistantError as exc:
+                self.last_mode = "rule_based_timeout" if exc.code == "AI_TIMEOUT" else "rule_based_fallback"
+                self.last_runtime_config = {"provider": "rule_based", "model": "rule-based-reranker"}
+                logger.info("Vehicle LLM rerank exhausted its fallback chain: %s", exc.code)
 
         hard_filters = request.parsed.filters
         scored: list[VehicleSearchItem] = []
@@ -170,6 +178,7 @@ class VehicleRerankService:
             stop_sequences=runtime_config.get("stopSequences") if runtime_config else None,
             api_key=runtime_config.get("apiKey") if runtime_config else None,
             base_url=runtime_config.get("baseUrl") if runtime_config else None,
+            raise_on_error=True,
         )
         if not content:
             return None

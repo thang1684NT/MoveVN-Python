@@ -122,3 +122,112 @@ The API contract is ready for:
 
 The current implementation has an OpenCV fallback so endpoints are runnable early. Replace the fallback in
 `app/services/face_service.py` with InsightFace SCRFD + ArcFace for production accuracy.
+
+## Kết nối Cerebras với chatbot và AI Search
+
+1. Tạo API key trong Cerebras Cloud cho project bạn dùng. Hướng dẫn chính thức:
+   [Cerebras API keys](https://inference-docs.cerebras.ai/console/api-keys).
+2. Trong **Admin → Hệ thống AI → Nhà cung cấp**, chọn **Thêm Cerebras** rồi lưu.
+   Preset điền `code=cerebras`, `name=Cerebras`, `baseUrl=https://api.cerebras.ai/v1`.
+3. Vào **Model**, chọn **Thêm Qwen 3.8 27B** và/hoặc **Thêm GPT OSS 120B**, rồi lưu.
+   Mã model tương ứng là `qwen-3.8-27b` và `gpt-oss-120b`. Cả hai preset dùng loại
+   `chat`, bật JSON, Tools và Streaming. Mã model Cerebras không có tiền tố `openai/`.
+4. Vào **API key**, tạo key thuộc provider Cerebras, nhập API key vừa tạo, bật key,
+   đặt priority `1`. Model và key Cerebras được lấy từ cấu hình Admin.
+5. Trong **Định tuyến**, thêm/sửa config cho `vehicle_chatbot`, `query_parser` và
+   `vehicle_reranker`: chọn Cerebras, chọn model, key hoặc Auto theo priority, bật
+   config. Có thể bắt đầu với temperature `0.1`, top-p `1`, max tokens `1500`,
+   `response_format=json_object`, timeout `30` giây.
+6. Với chatbot, **Dùng cùng model hoàn tất** dùng một model cho cả hai vai trò.
+   Bạn cũng có thể chọn Qwen làm model lập bước và OSS 120B làm model hoàn tất;
+   cả hai model phải thuộc cùng provider Cerebras.
+7. Muốn dự phòng giữa hai model, tạo config thứ hai cho cùng tác vụ với priority
+   `2`. Hệ thống thử các key của config đầu trước khi chuyển config tiếp theo.
+8. Khởi động lại backend/Python sau khi cập nhật code, tải lại frontend, rồi lưu
+   và bấm **Test**. **Test fallback** dùng được khi có config dự phòng đang bật.
+   Log thành công phải có `provider=cerebras`, `task_config_id` và `api_key_id`.
+
+Qwen 3.8 dùng `reasoning_effort=none` để ưu tiên phản hồi nhanh. GPT OSS 120B dùng
+`reasoning_effort=low` vì Cerebras không hỗ trợ `none` cho model này. Các request
+JSON/tool calling dùng `stream=false`. Rerank có timeout tối đa 10 giây mỗi lượt,
+trong ngân sách tổng của request; timeout ngắn hơn trong Admin vẫn được tôn trọng.
+
+Giữ nguyên cấu hình **embedding** đang dùng để khớp vector đã lưu; hai model trên
+được dùng cho chatbot, phân tích truy vấn và rerank. `AI_RUNTIME_CONFIG_BASE_URL`
+phải trỏ đến backend mà Python truy cập được để lấy cấu hình Admin.
+
+Tài liệu API: [OpenAI compatibility](https://inference-docs.cerebras.ai/resources/openai),
+[reasoning](https://inference-docs.cerebras.ai/capabilities/reasoning).
+
+## Giảm lượt gọi và token chatbot
+
+Câu hỏi về quy trình thuê xe, đăng ký chủ xe và đăng xe được nhận diện thành ba
+nhóm hướng dẫn riêng. Các cách hỏi tương đương dùng cùng truy vấn CMS; tài liệu
+đúng chủ đề được ưu tiên theo tiêu đề. Nội dung CMS dạng JSON/richtext/accordion
+được đọc thành văn bản cho model, còn snapshot gốc vẫn giữ để kiểm tra trích dẫn.
+Số thứ tự bước không bị coi là phí/thời hạn; câu điều kiện mô tả quy trình không
+bị coi là xác nhận đã thực hiện giao dịch. Câu hướng dẫn không bị thay bằng lời
+nhắc tìm xe và không bị ép trả lời câu hỏi ngày/ngân sách của lượt tìm xe trước.
+Backend dùng phiên bản cache mới để không phục vụ lại câu trả lời sai từ bản cũ.
+
+- Câu chính sách rõ ràng, không kèm tìm xe/đơn thuê và không có câu hỏi đang chờ
+  xử lý, được lập kế hoạch bằng luật tại `/assistant/plan`; không gọi model cho bước này.
+  Câu nhiều ý, yêu cầu dữ liệu đang thay đổi hoặc tham chiếu chưa rõ vẫn dùng planner.
+- Python sinh và xác minh câu trả lời chính sách. Header nội bộ
+  `X-Assistant-Verified-Digest` gắn kết quả với đúng nội dung, phiên bản, đoạn trích,
+  hash và phạm vi/hiệu lực của nguồn. Backend kiểm tra lại nguồn CMS, chỉ dùng lại
+  khi dấu xác nhận khớp. Thiếu header hoặc nội dung/nguồn thay đổi thì vẫn xác minh.
+  Nội dung sau ghép câu hỏi hoặc đổi ngôn ngữ cũng phải được kiểm tra lại nếu khác.
+- Model nhận nguồn sát chủ đề, bỏ bản trùng và metadata vận chuyển. Giữ nguyên
+  toàn bộ đoạn trích, điều kiện, ngoại lệ và phạm vi áp dụng. Các chunk cùng chính
+  sách được giữ/bỏ theo nhóm; quá lớn để giữ đủ bằng chứng thì trả lỗi kích thước.
+- Mỗi HTTP call tới model có log `ai_model_call`: `turn_id`, `stage`, `reason`,
+  provider/model, attempt, thời gian, input/output/total/cached/reasoning token.
+  Các lý do gồm initial, fallback, schema_repair, source_repair, citation_repair,
+  input_size_repair, evidence_repair, verification_repair và answer_changed.
+  Không ghi câu hỏi, đoạn trích, API key hay nội dung trả lời vào log.
+  Token thiếu được đánh dấu chưa đo đủ; không coi là model miễn phí/không dùng token.
+
+Triển khai cả backend và Python để bỏ lượt verify trùng; bản cũ thiếu header vẫn
+được xác minh theo luồng cũ. Test tiếp tục nằm trong Git, `tests/` được loại khỏi
+Docker image bằng `.dockerignore`.
+
+So sánh Qwen/OSS bằng cùng bộ câu hỏi VI/EN có sẵn, không thay cấu hình Admin:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/evaluate_assistant_bilingual.py --live-output --compare-cerebras --case cancellation_policy --case browse_model --limit 4 --report ..\.test-artifacts\cerebras-comparison.json
+```
+
+Lệnh trên gọi API thật bằng cấu hình Cerebras trong Admin và có phát sinh token.
+Report lưu chất lượng theo các kiểm tra có sẵn, thời gian, số lượt và token từng
+bước, kể cả repair/fallback. Chạy không có `--live-output` chỉ kiểm tra fixture
+offline, không đo chất lượng hoặc token model. Chưa tự đổi model cho từng vai trò;
+cần xem kết quả thực tế và đơn giá tài khoản trước khi quyết định.
+# Chatbot scope and bounded verification
+
+The assistant can give general vehicle/rental advice (including initial breakdown
+guidance) without a CMS article. Platform commitments, policy, contacts and live
+business facts still require authoritative CMS/tool evidence. Both legacy and native
+prompts share this scope; cars and motorbikes are supported by catalog search.
+
+Standalone policy questions use the latest question instead of an unrelated pending
+search. `GENERAL_ADVICE` skips policy retrieval. Policy completion shares one rewrite
+allowance across citations, JSON and evidence problems; the final verifier receives
+the latest question and applicable tool facts. The trusted receipt binds question,
+final content and source snapshots. Safe server-generated fallbacks are marked by an
+internal header to avoid verifying the same refusal again.
+
+Internal `X-Assistant-Calls-Remaining` caps physical chat POSTs, including fallback and
+repairs. Responses, including errors, expose `X-Assistant-Model-Calls` alongside usage.
+AI Search shares these limits only when called as part of an assistant turn; normal
+standalone search is unchanged. Embedding tokens are outside the chat-token proxy.
+Logs include provider `finish_reason`; verification now allows up to 1,200 completion
+tokens (subject to Admin's smaller configured limit) so reasoning does not exhaust
+a 300-token budget before producing verdict JSON.
+
+`scripts/compare_assistant_conversations.py` compares a baseline checkout and current
+Python on identical authorized conversation/CMS snapshots and one Admin Cerebras
+profile. Credentials pass through worker stdin and are excluded from reports. It
+does not execute business tools or measure browser/backend/embedding latency. Review
+full answers against sources; passing mocked checks or keyword checks is not a
+production answer-quality score.

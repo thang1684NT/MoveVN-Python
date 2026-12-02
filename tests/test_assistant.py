@@ -142,7 +142,9 @@ def test_completion_context_is_bounded_but_keeps_latest_question_and_source_iden
 
     asyncio.run(assistant.complete(request))
 
-    context = json.loads(provider.chat_completion_result.call_args.kwargs["messages"][1]["content"])
+    generation = next(call for call in provider.chat_completion_result.call_args_list
+                      if "You verify" not in call.kwargs["messages"][0]["content"])
+    context = json.loads(generation.kwargs["messages"][1]["content"])
     assert len(context["history"]) >= 1
     assert context["history"][-1]["content"].startswith("latest-question-")
     # Preserve the complete latest input and policy qualifiers; drop older evidence.

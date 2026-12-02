@@ -152,7 +152,7 @@ def test_verify_route_is_authenticated_and_returns_grounded_verdict(supported, r
 
 def test_plan_complete_and_nlu_receive_resolved_locale_state_and_memory():
     assistant, provider = assistant_with({"query": "car", "tools": []})
-    asyncio.run(assistant.plan(PlanRequest(history=HISTORY, replyLocale="en", state={"memory": {"pendingQuestion": "dates"}})))
+    asyncio.run(assistant.plan(PlanRequest(history=[{"role": "user", "content": "What about that one?"}], replyLocale="en", state={"memory": {"pendingQuestion": "dates"}})))
     context = json.loads(provider.chat_completion_result.call_args.kwargs["messages"][1]["content"])
     assert context["replyLocale"] == "en"
     assert context["state"]["memory"]["pendingQuestion"] == "dates"
@@ -167,9 +167,9 @@ def test_schema_repair_gets_reason_without_echoing_invalid_provider_content():
         ChatCompletionResult('{"content":"Hello","sources":[],"suggestHandoff":false}')]
     asyncio.run(assistant.complete(CompletionRequest(history=HISTORY, sources=[], toolResults=[], replyLocale="en")))
     first, second = [call.kwargs["messages"] for call in provider.chat_completion_result.call_args_list]
-    assert first == second[:2]
-    assert "Repair the previous JSON response" in second[-1]["content"]
-    assert "missing" in second[-1]["content"]
+    assert first[1] == second[1]  # latest question/context is preserved
+    assert "repair the previous JSON response" in second[0]["content"]
+    assert "missing" in second[0]["content"]
     assert "private-provider-text" not in json.dumps(second)
 
 

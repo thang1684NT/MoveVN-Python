@@ -5,8 +5,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.schemas.ai import EmbedResponse, ParsedVehicleQuery, VehicleSearchRequest, VehicleRerankRequest
-from app.core.config import get_settings
+from app.schemas.ai import EmbedResponse, ParsedVehicleQuery, VehicleSearchItem, VehicleSearchRequest, VehicleRerankRequest
+from app.core.config import Settings, get_settings
 from app.services.ai_search_service import AiSearchService
 from app.services.vehicle_rerank_service import VehicleRerankService
 
@@ -125,6 +125,55 @@ async def test_llm_timeout_falls_back_to_filtered_vector_results(monkeypatch):
     result = await service.rerank(rerank_request("Xe đi đèo cho gia đình"))
     assert [item.vehicle_id for item in result] == [2]
     assert service.last_mode == "rule_based_timeout"
+
+
+def test_rerank_default_timeout_is_ten_seconds():
+    assert Settings(_env_file=None).ai_vehicle_rerank_timeout_seconds == 10
+
+
+@pytest.mark.anyio
+async def test_rerank_does_not_cancel_a_healthy_slow_key_to_reserve_time_for_other_keys(monkeypatch):
+    service = rerank_service(monkeypatch, "llm")
+    monkeypatch.setattr(get_settings(), "ai_vehicle_rerank_timeout_seconds", 0.12)
+    service._runtime_config_service.get.return_value = {
+        "provider": "groq", "model": "test", "timeoutSeconds": 30,
+        "apiKeys": [{"id": i, "apiKey": f"test-{i}"} for i in range(5)],
+    }
+    selected = VehicleSearchItem(vehicle_id=2, rank=1, match_score=.9, vector_score=.8,
+                                reason="Suitable", vehicle={})
+
+    async def healthy(*args):
+        await asyncio.sleep(0.05)
+        return [selected]
+
+    service._rerank_with_llm.side_effect = healthy
+    result = await service.rerank(rerank_request("Comfortable family trip"))
+    assert result == [selected]
+    assert service.last_mode == "llm"
+    service._rerank_with_llm.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_rerank_timeout_advances_to_a_backup_with_a_fresh_attempt_limit(monkeypatch):
+    service = rerank_service(monkeypatch, "llm")
+    monkeypatch.setattr(get_settings(), "ai_vehicle_rerank_timeout_seconds", 0.08)
+    service._runtime_config_service.get.return_value = {
+        "provider": "groq", "model": "test", "timeoutSeconds": 30,
+        "apiKeys": [{"id": 1, "apiKey": "slow"}, {"id": 2, "apiKey": "healthy"}],
+    }
+    selected = VehicleSearchItem(vehicle_id=2, rank=1, match_score=.9, vector_score=.8,
+                                reason="Suitable", vehicle={})
+
+    async def respond(request, config):
+        await asyncio.sleep(1 if config["providerKeyId"] == 1 else 0.04)
+        return [selected]
+
+    service._rerank_with_llm.side_effect = respond
+    result = await service.rerank(rerank_request("Comfortable family trip"))
+    assert result == [selected]
+    assert service.last_mode == "llm"
+    assert service.last_runtime_config["providerKeyId"] == 2
+    assert service._rerank_with_llm.await_count == 2
 
 
 @pytest.mark.anyio

@@ -7,3 +7,4 @@ __pycache__/
 .env
 sample_images/
 README.md
+tests/

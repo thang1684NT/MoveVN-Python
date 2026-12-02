@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     ai_vehicle_reranker_provider: str = "rule_based"
     ai_vehicle_reranker_model: str = "rule-based-reranker"
     ai_vehicle_rerank_mode: Literal["adaptive", "llm", "rule_based"] = "adaptive"
-    ai_vehicle_rerank_timeout_seconds: float = Field(default=3.0, gt=0)
+    ai_vehicle_rerank_timeout_seconds: float = Field(default=10.0, gt=0)
     ai_gemini_api_key: str | None = None
     ai_gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     ai_groq_api_key: str | None = None

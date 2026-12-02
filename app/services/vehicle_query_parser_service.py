@@ -10,6 +10,7 @@ from app.core.config import get_settings
 from app.schemas.ai import ParsedVehicleQuery
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
+from app.services.ai_task_executor import AssistantError, execute_ai_task
 
 
 class VehicleQueryParserService:
@@ -28,9 +29,22 @@ class VehicleQueryParserService:
         self.last_runtime_config = runtime_config
         provider = str(runtime_config.get("provider") if runtime_config else settings.ai_query_parser_provider)
         if provider.lower() != "rule_based":
-            parsed = await self._parse_with_llm(query, runtime_config)
-            if parsed is not None:
+            async def invoke(config):
+                if str(config.get("provider")).lower() == "rule_based":
+                    parsed = self.parse_rule_based(query)
+                else:
+                    parsed = await self._parse_with_llm(query, config)
+                if parsed is None:
+                    raise AssistantError("AI_INVALID_RESPONSE")
+                self.last_runtime_config = config
                 return parsed
+
+            try:
+                return await execute_ai_task("query_parser", runtime_config or {
+                    "provider": provider, "model": settings.ai_query_parser_model,
+                }, invoke, budget_seconds=settings.request_timeout_seconds)
+            except AssistantError:
+                self.last_runtime_config = {"provider": "rule_based", "model": "rule-based-parser"}
 
         return self.parse_rule_based(query)
 
@@ -160,6 +174,7 @@ class VehicleQueryParserService:
             stop_sequences=runtime_config.get("stopSequences") if runtime_config else None,
             api_key=runtime_config.get("apiKey") if runtime_config else None,
             base_url=runtime_config.get("baseUrl") if runtime_config else None,
+            raise_on_error=True,
         )
         if not content:
             return None

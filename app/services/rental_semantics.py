@@ -1,8 +1,11 @@
 """Shared interpretation rules for NLU, read-only planning and tool execution."""
 
 RENTAL_SEMANTICS = """
-MoveVN offers SELF-DRIVE CAR RENTAL ONLY, no drivers or motorbikes. Understand
-Vietnamese/English, mixed language, slang, missing accents, abbreviations, typos,
+MoveVN supports SELF-DRIVE CARS AND MOTORBIKES from the catalog; it does not provide drivers.
+Help for vehicle owners is also in scope: owner registration, vehicle listing,
+documents/moderation and payouts. These how-to questions use current CMS knowledge;
+they are distinct from a renter placing a booking and never authorize an action.
+Understand Vietnamese/English, mixed language, slang, missing accents, abbreviations, typos,
 and short contextual replies by meaning, not fixed phrases. replyLocale controls
 reply language, not eligibility. Address every request in a combined message.
 
