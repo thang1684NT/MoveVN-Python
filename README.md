@@ -161,6 +161,15 @@ Tài liệu API: [OpenAI compatibility](https://inference-docs.cerebras.ai/resou
 
 ## Giảm lượt gọi và token chatbot
 
+Câu hỏi về quy trình thuê xe, đăng ký chủ xe và đăng xe được nhận diện thành ba
+nhóm hướng dẫn riêng. Các cách hỏi tương đương dùng cùng truy vấn CMS; tài liệu
+đúng chủ đề được ưu tiên theo tiêu đề. Nội dung CMS dạng JSON/richtext/accordion
+được đọc thành văn bản cho model, còn snapshot gốc vẫn giữ để kiểm tra trích dẫn.
+Số thứ tự bước không bị coi là phí/thời hạn; câu điều kiện mô tả quy trình không
+bị coi là xác nhận đã thực hiện giao dịch. Câu hướng dẫn không bị thay bằng lời
+nhắc tìm xe và không bị ép trả lời câu hỏi ngày/ngân sách của lượt tìm xe trước.
+Backend dùng phiên bản cache mới để không phục vụ lại câu trả lời sai từ bản cũ.
+
 - Câu chính sách rõ ràng, không kèm tìm xe/đơn thuê và không có câu hỏi đang chờ
   xử lý, được lập kế hoạch bằng luật tại `/assistant/plan`; không gọi model cho bước này.
   Câu nhiều ý, yêu cầu dữ liệu đang thay đổi hoặc tham chiếu chưa rõ vẫn dùng planner.

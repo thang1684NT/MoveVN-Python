@@ -4,6 +4,8 @@ import re
 from datetime import datetime, timezone
 
 from app.services.policy_query import TOPICS, normalize
+from app.services.assistant_knowledge import knowledge_topic, standalone_knowledge_query
+from app.services.cms_evidence import readable_excerpt
 
 
 def policy_families(text):
@@ -18,6 +20,8 @@ def simple_policy_query(request):
     if request.history[-1].role != "user":
         return None
     text = request.history[-1].content.strip()
+    if query := standalone_knowledge_query(text):
+        return query
     folded = normalize(text)
     if len(text) > 500 or not policy_families(text) or len(policy_families(text)) > 1:
         return None
@@ -37,12 +41,21 @@ def simple_policy_query(request):
 
 def selected_sources(request):
     query = simple_policy_query(request) if not request.tool_results else None
+    guide_topic = knowledge_topic(query or "")
+    matching = [source for source in request.sources if knowledge_topic(source.title) == guide_topic] if guide_topic else []
+    if matching:
+        identities = {(source.id, source.version) for source in matching}
+        request_sources = [source for source in request.sources if (source.id, source.version) in identities
+                           or knowledge_topic(source.title) == guide_topic
+                           or knowledge_topic(readable_excerpt(source.excerpt)) == guide_topic]
+    else:
+        request_sources = request.sources
     wanted = policy_families(query) if query else set()
-    relevant = [s for s in request.sources if wanted & policy_families(s.title + " " + s.excerpt + " " + (s.policy_key or ""))]
+    relevant = [s for s in request_sources if wanted & policy_families(s.title + " " + s.excerpt + " " + (s.policy_key or ""))]
     identities = {(s.id, s.version) for s in relevant}
     keys = {s.policy_key for s in relevant if s.policy_key}
     seen, result = set(), []
-    for source in request.sources:
+    for source in request_sources:
         families = policy_families(source.title + " " + source.excerpt + " " + (source.policy_key or ""))
         if relevant and families and not wanted & families and (source.id, source.version) not in identities and source.policy_key not in keys:
             continue
@@ -57,8 +70,9 @@ def selected_sources(request):
 def source_context(source):
     # Keep the entire excerpt and applicability metadata. Transport/audit fields
     # (slug, hash, retrieval time, chunk ID) are held by the server, not the model.
-    fields = ("id", "version", "excerpt", "policyScope", "effectiveFromUtc", "effectiveToUtc", "supersedesPageId")
+    fields = ("id", "version", "title", "contentType", "excerpt", "policyScope", "effectiveFromUtc", "effectiveToUtc", "supersedesPageId")
     payload = source.model_dump(by_alias=True, exclude_none=True)
+    payload["excerpt"] = readable_excerpt(source.excerpt)
     return {key: payload[key] for key in fields if key in payload}
 
 

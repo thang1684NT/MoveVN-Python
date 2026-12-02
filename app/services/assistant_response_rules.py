@@ -31,8 +31,14 @@ def claims_completed_action(text):
                 r"i (?:have )?extended (?:your |the )?(?:booking|rental)|"
                 r"(?:rental|booking) (?:has been |was |is )?(?:extended|updated|changed)|"
                 r"(?:don(?: dat xe| thue xe)?|dat xe|thanh toan).{0,25}(?:da (?:duoc )?xac nhan|da thanh cong|thanh cong)|"
-                r"minh da (?:dat xe|huy don|thanh toan)")
-    for clause in re.split(r"[.!?;,\n]|\b(?:but|however|nhung|tuy nhien)\b", normalize(text)):
+                r"minh da (?:dat xe|huy don|thanh toan|dang (?:ky |ki )?xe|gui ho so)|"
+                r"\bi (?:have )?(?:registered|listed|published) (?:your |the |a )?(?:car|vehicle|owner profile)|"
+                r"your (?:car|vehicle|owner application) (?:has been |is |was )?(?:published|approved|registered)")
+    for clause in re.split(r"[.!?;,\n]|\b(?:but|however|nhung|tuy nhien)\b", normalize(text).replace("**", "").replace("__", "")):
+        # A process condition describes a future step, not an action performed
+        # for this customer. An independent success assertion stays checked.
+        if re.match(r"\s*(?:[-*•–]\s*)?(?:sau khi|khi|neu|if|when|once|after|until)\b", clause) and not re.search(r"\b(?:minh da|toi da|i (?:have |already )?(?:booked|paid|cancelled|canceled|extended|registered|listed|published))\b", clause):
+            continue
         if re.search(r"\b(?:cannot|can't|not|never|chua|khong)\b", clause):
             continue
         if re.search(patterns, clause):
@@ -45,7 +51,7 @@ def unverified_completed_action(text, tool_results):
         return False
     folded = normalize(text)
     # These read-only stages cannot execute a fresh change, regardless of history.
-    if re.search(r"\bi (?:have )?(?:booked|cancelled|canceled|paid|extended)|\b(?:rental|booking).{0,20}(?:extended|updated|changed)|minh da", folded):
+    if re.search(r"\bi (?:have )?(?:booked|cancelled|canceled|paid|extended|registered|listed|published)|\b(?:rental|booking).{0,20}(?:extended|updated|changed)|minh da|your (?:car|vehicle|owner application).{0,25}(?:published|approved|registered)", folded):
         return True
     facts = [tool.data for tool in tool_results if tool.name in {"bookings.detail", "payments.status"}]
     if "payment" in folded or "thanh toan" in folded:
@@ -63,7 +69,13 @@ def numeric_tokens(text):
 def narrative_numbers_grounded(text, tool_results, sources, customer, state=None):
     evidence = {"tools": [tool.data for tool in tool_results], "sources": [source.excerpt for source in sources],
                 "filters": (state or {}).get("activeFilters", {}), "period": effective_rental_period(state, tool_results), "customer": customer}
-    return numeric_tokens(text) <= numeric_tokens(json.dumps(evidence, ensure_ascii=False))
+    # Markdown list labels are presentation, not fees/durations/vehicle facts.
+    markers = re.compile(r"(?im)^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:(?:bước|buoc|step)[ \t]+)?\d{1,2}[.):：](?:\*\*)?[ \t]+")
+    labels = len(markers.findall(text))
+    prose = markers.sub("", text)
+    if labels:
+        prose = re.sub(rf"\b{labels}\s+(?:bước|buoc|steps?)\b", "steps", prose, flags=re.I)
+    return numeric_tokens(prose) <= numeric_tokens(json.dumps(evidence, ensure_ascii=False))
 
 
 def vietnam_datetime(raw):

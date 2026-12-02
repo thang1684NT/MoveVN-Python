@@ -1,0 +1,38 @@
+[
+  {
+    "id": 14,
+    "version": 8,
+    "title": "Hướng dẫn đặt xe",
+    "slug": "huong-dan-dat-xe",
+    "content": "{\"version\":1,\"sections\":[{\"id\":\"gioi-thieu\",\"type\":\"richtext\",\"title\":\"Giới thiệu\",\"content\":\"<p>Đặt xe trên MoveVN gồm các bước: chọn xe, gửi yêu cầu, chờ chủ xe duyệt, thanh toán cọc, ký hợp đồng rồi nhận xe. Mọi bước đều thực hiện trên hệ thống để được ghi nhận và bảo vệ.</p>\"},{\"id\":\"dieu-kien\",\"type\":\"richtext\",\"title\":\"1. Điều kiện đặt xe\",\"content\":\"<p>Trước khi đặt xe, tài khoản của bạn cần đáp ứng:</p><ul><li><p>Đã xác thực CCCD.</p></li><li><p>Đã xác thực giấy phép lái xe, đúng với loại xe muốn thuê. Nếu xe yêu cầu hạng bằng cụ thể, bằng của bạn phải tương thích, nếu không hệ thống sẽ báo ngay khi đặt.</p></li><li><p>Xe phải ở trạng thái sẵn sàng cho thuê. Xe đang chờ duyệt hoặc đã ẩn sẽ không đặt được.</p></li></ul>\"},{\"id\":\"quy-trinh\",\"type\":\"richtext\",\"title\":\"2. Quy trình đặt xe\",\"content\":\"<ol><li><p>Chọn xe, ngày nhận và ngày trả (ngày nhận không được ở quá khứ, ngày trả phải sau ngày nhận, thời gian thuê ít nhất 1 ngày).</p></li><li><p>Gửi yêu cầu đặt. Hệ thống kiểm tra trùng lịch, nếu trùng sẽ gợi ý ngày trống gần nhất.</p></li><li><p>Chờ chủ xe duyệt. Chủ xe chỉ duyệt được đơn đang chờ và chưa đến giờ nhận xe.</p></li><li><p>Thanh toán cọc trong thời hạn hệ thống hiển thị. Tiền cọc tối thiểu 20%, mức cụ thể tùy từng xe.</p></li><li><p>Ký hợp đồng điện tử: mỗi bên nhận một mã OTP 6 số để ký. Hợp đồng chỉ có hiệu lực khi cả hai bên đã ký.</p></li><li><p>Nhận xe: chủ xe lập biên bản giao xe kèm ảnh hiện trạng (số km, nhiên liệu, hư hỏng nếu có), bạn kiểm tra và xác nhận trên ứng dụng.</p></li><li><p>Trả xe: quy trình tương tự với biên bản trả xe, sau đó hai bên xác nhận hoàn tất.</p></li></ol>\"},{\"id\":\"gia-huy\",\"type\":\"richtext\",\"title\":\"3. Giá, khuyến mãi và hủy đơn\",\"content\":\"<p>Giá thuê được tính theo số ngày thuê trên cơ sở báo giá của hệ thống, có thể kèm ưu đãi theo thời gian thuê. Mã khuyến mãi chỉ áp dụng khi còn hiệu lực, còn lượt, đúng loại xe và đạt đơn tối thiểu (nếu có). Giá hiển thị đã bao gồm phí nền tảng.</p><p>Hủy đơn: hoàn 100% cọc khi hủy sớm theo quy định, giảm dần theo thời gian cận giờ nhận xe; phần không hoàn có thể phát sinh phí theo chính sách hủy. Chi tiết xem trang <a href=\\\"/huong-dan/huong-dan-thanh-toan\\\">Hướng dẫn thanh toán</a>.</p>\"}]}",
+    "content_type": "GUIDE",
+    "policy_key": null,
+    "policy_scope": "public",
+    "is_active": true,
+    "status": "PUBLISHED"
+  },
+  {
+    "id": 40,
+    "version": 7,
+    "title": "Tổng quan dành cho chủ xe",
+    "slug": "tong-quan-chu-xe-v2",
+    "content": "{\"version\":1,\"sections\":[{\"id\":\"gioi-thieu\",\"type\":\"richtext\",\"title\":\"Giới thiệu\",\"content\":\"<p>Chủ xe là người đưa xe của mình lên MoveVN để cho thuê và nhận thu nhập. Trang này giải thích vai trò, điều kiện tham gia và dòng tiền cơ bản của chủ xe.</p>\"},{\"id\":\"bat-dau\",\"type\":\"accordion\",\"title\":\"Bắt đầu làm chủ xe\",\"items\":[{\"id\":\"can-gi\",\"title\":\"Tôi cần chuẩn bị gì để trở thành chủ xe?\",\"content\":\"<p>Bạn cần tài khoản MoveVN, hoàn tất xác minh danh tính (CCCD) và cập nhật thông tin tài khoản ngân hàng để nhận tiền. Các bước thực hiện theo hướng dẫn trong mục đăng ký chủ xe trên ứng dụng.</p>\"},{\"id\":\"duyet-ho-so\",\"title\":\"Hồ sơ của tôi được duyệt thế nào?\",\"content\":\"<p>Sau khi bạn đáp ứng đủ điều kiện và gửi hồ sơ, hệ thống có thể tự động phê duyệt. Một số trường hợp được chuyển sang quy trình kiểm duyệt của hệ thống, bạn sẽ nhận thông báo khi có kết quả.</p>\"},{\"id\":\"nhan-tien\",\"title\":\"Khi nào tôi nhận được tiền cho thuê?\",\"content\":\"<p>Tiền thuê được quyết toán sau khi chuyến đi hoàn tất và qua thời gian xử lý sau trả xe. Tiền về ví MoveVN của bạn trước, sau đó tự động chuyển về ngân hàng nếu bạn đã liên kết tài khoản ngân hàng.</p>\"}]}]}",
+    "content_type": "FAQ",
+    "policy_key": null,
+    "policy_scope": "public",
+    "is_active": true,
+    "status": "PUBLISHED"
+  },
+  {
+    "id": 41,
+    "version": 1,
+    "title": "Đăng xe",
+    "slug": "dang-xe-v2",
+    "content": "{\"version\":1,\"sections\":[{\"id\":\"gioi-thieu\",\"type\":\"richtext\",\"title\":\"Giới thiệu\",\"content\":\"<p>Để xe được khách thuê nhìn thấy, bạn cần tạo tin đăng đầy đủ thông tin và vượt qua kiểm duyệt. Xe mới tạo ở trạng thái chờ duyệt và chỉ hiển thị công khai sau khi được duyệt.</p>\"},{\"id\":\"chuan-bi\",\"type\":\"accordion\",\"title\":\"Chuẩn bị và đăng xe\",\"items\":[{\"id\":\"buoc-dang\",\"title\":\"Các bước đăng xe gồm những gì?\",\"content\":\"<p>Bạn nhập hãng xe, dòng xe, năm sản xuất, biển số, khu vực, hình ảnh, tính năng, giá thuê và chính sách cọc, giao xe. Hệ thống kiểm tra tính hợp lệ của từng thông tin trước khi tạo tin đăng.</p>\"},{\"id\":\"giay-to\",\"title\":\"Giấy tờ xe cần những gì?\",\"content\":\"<p>Bạn cần tải lên giấy tờ xe để kiểm chứng. Không tự chèn đường dẫn giấy tờ ngoài luồng tải lên của hệ thống.</p>\"},{\"id\":\"kiem-duyet\",\"title\":\"Xe của tôi được duyệt thế nào?\",\"content\":\"<p>Xe mới ở trạng thái chờ duyệt. Bộ phận kiểm duyệt sẽ xem xét tin đăng của bạn. Xe chỉ hiển thị cho khách tìm kiếm và đặt sau khi được duyệt.</p>\"}]},{\"id\":\"sau-dang\",\"type\":\"accordion\",\"title\":\"Sau khi đăng\",\"items\":[{\"id\":\"chinh-sua\",\"title\":\"Tôi có thể sửa thông tin xe không?\",\"content\":\"<p>Được, trừ biển số xe không thể thay đổi. Lưu ý một số thay đổi như năm sản xuất, mô tả, địa chỉ, khu vực, tính năng hoặc hình ảnh có thể đưa xe về lại trạng thái chờ duyệt.</p>\"},{\"id\":\"khi-nao-hien-thi\",\"title\":\"Khi nào xe hiển thị cho khách?\",\"content\":\"<p>Khi xe ở trạng thái đã duyệt. Xe đang chờ duyệt hoặc đang ẩn sẽ không xuất hiện trong kết quả tìm kiếm.</p>\"}]}]}",
+    "content_type": "FAQ",
+    "policy_key": null,
+    "policy_scope": "public",
+    "is_active": true,
+    "status": "PUBLISHED"
+  }
+]

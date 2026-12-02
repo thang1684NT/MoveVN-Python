@@ -73,8 +73,9 @@ def test_context_removes_unrelated_sources_duplicates_and_transport_metadata_but
     assert context["sources"][0]["policyScope"] == "rental"
     assert len(context["history"]) == 1
     assert "messageId" not in context["history"][0]
-    assert not {"slug", "retrievedAt", "chunkId", "contentHash", "title"} & context["sources"][0].keys()
-    assert len(POLICY_COMPLETION_PROMPT.encode()) < 1800
+    assert not {"slug", "retrievedAt", "chunkId", "contentHash"} & context["sources"][0].keys()
+    assert context["sources"][0]["title"] == "Hủy xe"
+    assert len(POLICY_COMPLETION_PROMPT.encode()) < 2300
 
 
 def test_same_page_qualifiers_and_unclassified_sources_are_not_filtered():
