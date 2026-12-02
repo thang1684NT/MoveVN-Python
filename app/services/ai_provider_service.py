@@ -4,6 +4,9 @@ import asyncio
 import json
 import logging
 import re
+import time
+
+from app.services.assistant_usage import record_response, record_failure, trace_scope
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,18 +15,56 @@ import httpx
 from app.core.config import get_settings
 from app.core.ai_resources import ai_http_client
 from app.schemas.ai import EmbedResponse
-from app.services.ai_task_executor import response_error
+from app.services.ai_task_executor import AssistantError, response_error, response_exception
 
 logger = logging.getLogger(__name__)
 
 MAX_RATE_LIMIT_DELAY_SECONDS = 15
+CHAT_PROVIDERS = frozenset({"groq", "gemini", "openrouter", "orcarouter", "cerebras"})
+
+
+def cerebras_request_options(model: str) -> dict[str, Any]:
+    # JSON mode is non-streaming. Qwen's default high reasoning can consume the
+    # structured task's token/time budget before it produces any JSON or tool call.
+    options: dict[str, Any] = {"stream": False}
+    if model == "qwen-3.8-27b":
+        options["reasoning_effort"] = "none"
+    elif model == "gpt-oss-120b":
+        # Cerebras GPT OSS does not support disabling reasoning.
+        options["reasoning_effort"] = "low"
+    return options
+
+
+def is_valid_api_base_url(value: str | None) -> bool:
+    if not value:
+        return False
+    try:
+        url = httpx.URL(value.strip())
+        return url.scheme in {"http", "https"} and bool(url.host)
+    except (TypeError, ValueError, httpx.InvalidURL):
+        return False
+
+
+async def post_chat_request(client, url, *, headers, payload, provider):
+    from app.services.assistant_usage import before_chat_request
+    before_chat_request()
+    started = time.monotonic()
+    model = payload.get("model") or url.rsplit("/models/", 1)[-1].split(":", 1)[0]
+    try:
+        response = await client.post(url, headers=headers, json=payload)
+    except (httpx.HTTPError, asyncio.CancelledError) as exc:
+        code = "AI_TIMEOUT" if isinstance(exc, (httpx.TimeoutException, asyncio.CancelledError)) else "AI_PROVIDER_ERROR"
+        record_failure(provider, model, (time.monotonic() - started) * 1000, code)
+        raise
+    record_response(response, provider, model, (time.monotonic() - started) * 1000)
+    return response
 
 
 async def _post_with_rate_limit_retry(client: httpx.AsyncClient, url: str, *,
                                       headers: dict[str, str], payload: dict[str, Any],
                                       provider: str) -> httpx.Response:
     """POST once; on 429 honour Retry-After (capped) and retry a single time."""
-    response = await client.post(url, headers=headers, json=payload)
+    response = await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
     if response.status_code != 429:
         return response
     delay = 2.0
@@ -34,13 +75,14 @@ async def _post_with_rate_limit_retry(client: httpx.AsyncClient, url: str, *,
     delay = min(max(delay, 1.0), MAX_RATE_LIMIT_DELAY_SECONDS)
     logger.warning("%s rate limited; backing off %.0fs before one retry", provider, delay)
     await asyncio.sleep(delay)
-    return await client.post(url, headers=headers, json=payload)
+    with trace_scope(reason="rate_limit_retry"):
+        return await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
 
 
 async def _post_chat(client, url, *, headers, payload, provider, retry_rate_limit):
     if retry_rate_limit:
         return await _post_with_rate_limit_retry(client, url, headers=headers, payload=payload, provider=provider)
-    return await client.post(url, headers=headers, json=payload)
+    return await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
 
 
 @dataclass
@@ -78,6 +120,8 @@ class AiProviderService:
         stop_sequences: str | None = None,
         api_key: str | None = None,
         base_url: str | None = None,
+        *,
+        raise_on_error: bool = False,
     ) -> str | None:
         result = await self.chat_completion_result(
             provider,
@@ -90,7 +134,11 @@ class AiProviderService:
             stop_sequences,
             api_key,
             base_url,
+            retry_rate_limit=not raise_on_error,
         )
+        if raise_on_error and not result.content:
+            raise AssistantError(result.error_code or "AI_INVALID_RESPONSE",
+                                 retry_after_seconds=result.retry_after_seconds)
         return result.content
 
     async def chat_completion_result(
@@ -130,10 +178,12 @@ class AiProviderService:
         elif provider_key == "openrouter":
             selected_api_key = api_key or settings.ai_openrouter_api_key
             selected_base_url = base_url or settings.ai_openrouter_base_url
-        elif provider_key == "orcarouter":
+        elif provider_key in {"orcarouter", "cerebras"}:
             # Routed entirely by the admin provider row: base URL and key come from the DB.
+            if not api_key or not is_valid_api_base_url(base_url):
+                return ChatCompletionResult(None, f"{provider} requires an API key and an HTTP(S) Base URL.", "AI_UNAVAILABLE")
             selected_api_key = api_key
-            selected_base_url = base_url
+            selected_base_url = base_url.strip()
         else:
             return ChatCompletionResult(None, f"Unsupported provider: {provider}")
 
@@ -155,6 +205,8 @@ class AiProviderService:
                 if reasoning_effort is not None and provider_key == "groq" and model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
                     payload["reasoning_effort"] = reasoning_effort
                     payload["include_reasoning"] = False
+                if provider_key == "cerebras":
+                    payload.update(cerebras_request_options(model))
                 if stop_sequences:
                     payload["stop"] = [item.strip() for item in stop_sequences.split("\n") if item.strip()]
                 response = await _post_chat(
@@ -191,11 +243,15 @@ class AiProviderService:
         model: str,
         api_key: str | None = None,
         base_url: str | None = None,
+        *,
+        raise_on_error: bool = False,
     ) -> EmbedResponse | None:
         settings = get_settings()
         selected_api_key = api_key or settings.ai_gemini_api_key
         selected_base_url = base_url or settings.ai_gemini_base_url
         if not selected_api_key:
+            if raise_on_error:
+                raise AssistantError("AI_UNAVAILABLE")
             return None
 
         url = f"{selected_base_url.rstrip('/')}/models/{model}:embedContent"
@@ -212,11 +268,18 @@ class AiProviderService:
                 )
                 response.raise_for_status()
                 payload = response.json()
-        except httpx.HTTPError:
+        except httpx.HTTPError as exc:
+            if raise_on_error:
+                if isinstance(exc, httpx.HTTPStatusError):
+                    raise response_exception(exc.response) from exc
+                code = "AI_TIMEOUT" if isinstance(exc, httpx.TimeoutException) else "AI_PROVIDER_ERROR"
+                raise AssistantError(code) from exc
             return None
 
         values = payload.get("embedding", {}).get("values")
         if not isinstance(values, list) or len(values) != settings.ai_embedding_dimension:
+            if raise_on_error:
+                raise AssistantError("AI_INVALID_RESPONSE")
             return None
         return EmbedResponse(model=model, dimension=len(values), embedding=[float(value) for value in values])
 
@@ -294,7 +357,8 @@ class AiProviderService:
         except httpx.HTTPStatusError as exc:
             body = exc.response.text[:500] if exc.response is not None else ""
             code = response_error(exc.response)
-            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}", code)
+            return ChatCompletionResult(None, f"gemini HTTP {exc.response.status_code}: {body}", code,
+                                        retry_after_seconds=rate_limit_delay(exc.response))
         except httpx.TimeoutException:
             return ChatCompletionResult(None, "AI request timed out.", "AI_TIMEOUT")
         except httpx.HTTPError as exc:

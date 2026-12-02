@@ -10,6 +10,7 @@ from app.schemas.assistant import RetrievalHit
 from app.services.vehicle_ai_utils import get_db_dsn
 from app.services.vehicle_embedding_service import VehicleEmbeddingService
 from app.services.policy_query import policy_terms
+from app.services.assistant_knowledge import knowledge_topic
 
 logger = logging.getLogger(__name__)
 
@@ -96,9 +97,12 @@ class PolicyIndexService:
             from app.services.assistant_service import AssistantService
             normalize = AssistantService._normalize
             candidates = {}
+            requested_topic = knowledge_topic(query)
             for row in rows:
                 for excerpt in chunks(row["content"]):
                     score = sum(term in normalize(excerpt + " " + row["title"]) for term in terms)
+                    if requested_topic and knowledge_topic(row["title"]) == requested_topic:
+                        score += 20
                     if score:
                         candidates[(row["id"], row["version"], excerpt)] = float(score)
             mode = "keyword"

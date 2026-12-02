@@ -22,6 +22,7 @@ from app.schemas.ai import (
 )
 from app.services.ai_provider_service import AiProviderService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
+from app.services.ai_task_executor import AssistantError, execute_ai_task, ordered_configs
 from app.services.vehicle_ai_utils import get_db_dsn, motorbike_type_label, normalize_features
 
 
@@ -50,9 +51,39 @@ class VehicleEmbeddingService:
         return model, settings.ai_embedding_dimension
 
     async def embed(self, text: str, model: str | None = None) -> EmbedResponse:
+        settings = get_settings()
+        runtime = await self._runtime_config_service.get("embedding") or {
+            "provider": settings.ai_embedding_provider, "model": settings.ai_embedding_model,
+            "apiKey": settings.ai_gemini_api_key, "baseUrl": settings.ai_gemini_base_url,
+        }
+        compatible = self.compatible_runtime(runtime, model)
+
+        async def invoke(config):
+            return await self._embed_with_config(text, model, config)
+
+        try:
+            return await execute_ai_task("embedding", compatible, invoke,
+                budget_seconds=settings.request_timeout_seconds)
+        except AssistantError as exc:
+            # Never silently substitute a different vector space or a local hash vector.
+            raise RuntimeError("AI_EMBEDDING_UNAVAILABLE") from exc
+
+    @staticmethod
+    def compatible_runtime(runtime: dict[str, Any], model: str | None = None) -> dict[str, Any]:
+        configs = ordered_configs(runtime)
+        primary = configs[0]
+        provider = str(runtime.get("provider") or primary.get("provider")).lower()
+        configured_model = runtime.get("model") or primary.get("model")
+        selected_model = model or configured_model
+        return {**runtime, "configs": [
+            {**config, "model": selected_model} for config in configs
+            if str(config.get("provider")).lower() == provider
+            and (config.get("model") == selected_model or (model and config.get("model") == configured_model))
+        ]}
+
+    async def _embed_with_config(self, text: str, model: str | None, runtime_config: dict[str, Any]) -> EmbedResponse:
         self.last_cache_status = "disabled"
         settings = get_settings()
-        runtime_config = await self._runtime_config_service.get("embedding")
         self.last_runtime_config = runtime_config
         selected_model = (
             model
@@ -82,9 +113,10 @@ class VehicleEmbeddingService:
                 return cached[1].model_copy(deep=True)
             async def generate():
                 provider_embedding = await self._provider_service.embed_with_gemini(
-                    text=text, model=selected_model, api_key=str(api_key), base_url=str(base_url))
+                    text=text, model=selected_model, api_key=str(api_key), base_url=base_url,
+                    raise_on_error=True)
                 if provider_embedding is None:
-                    raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
+                    raise AssistantError("AI_INVALID_RESPONSE")
                 if cache_enabled:
                     self._cache[cache_key] = (time.monotonic(), provider_embedding.model_copy(deep=True))
                     self._cache.move_to_end(cache_key)
@@ -96,7 +128,7 @@ class VehicleEmbeddingService:
             return generated.model_copy(deep=True)
 
         if provider.lower() != "local":
-            raise RuntimeError("AI_EMBEDDING_UNAVAILABLE")
+            raise AssistantError("AI_UNAVAILABLE")
 
         dimension = settings.ai_embedding_dimension
 
