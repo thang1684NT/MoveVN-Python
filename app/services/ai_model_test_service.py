@@ -8,6 +8,7 @@ from app.services.assistant_service import AssistantError, AssistantService
 from app.schemas.assistant import CompletionRequest
 from app.services.ai_task_executor import execute_ai_task
 from app.services.vehicle_embedding_service import VehicleEmbeddingService
+from app.services.provider_diagnostics import embedding_failure_message
 
 
 class AiModelTestService:
@@ -83,7 +84,8 @@ class AiModelTestService:
                 if request.simulate_primary_failure:
                     message = f"Fallback -> config {used.get('taskConfigId')}: {provider}/{selected_model}."
             except AssistantError as exc:
-                ok, message = False, exc.code
+                ok, message = False, (embedding_failure_message(exc.code, exc.provider_diagnostic)
+                                      if purpose == "embedding" else exc.code)
         elif provider in {"groq", "openrouter", "orcarouter", "cerebras"} or (provider == "gemini" and "embed" not in purpose):
             result = await self._provider_service.chat_completion_result(
                 provider=request.provider,
@@ -106,14 +108,18 @@ class AiModelTestService:
             ok = result.content is not None
             message = "Provider responded." if ok else (result.error or "Provider call failed.")
         elif provider == "gemini":
-            result = await self._provider_service.embed_with_gemini(
-                text=request.prompt or "ping",
-                model=request.model,
-                api_key=request.api_key,
-                base_url=request.base_url,
-            )
-            ok = result is not None
-            message = "Gemini embedding responded." if ok else "Gemini call failed or API key is missing."
+            try:
+                result = await self._provider_service.embed_with_gemini(
+                    text=request.prompt or "ping",
+                    model=request.model,
+                    api_key=request.api_key,
+                    base_url=request.base_url,
+                    raise_on_error=True,
+                )
+                ok = result is not None
+                message = "Gemini embedding responded." if ok else "AI_INVALID_RESPONSE"
+            except AssistantError as exc:
+                ok, message = False, embedding_failure_message(exc.code, exc.provider_diagnostic)
         else:
             ok, message = False, f"Unsupported provider: {request.provider}"
 

@@ -6,7 +6,7 @@ import logging
 import re
 import time
 
-from app.services.assistant_usage import record_response, record_failure, trace_scope
+from app.services.assistant_usage import record_response, record_failure, trace_scope, trace_fields
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +16,7 @@ from app.core.config import get_settings
 from app.core.ai_resources import ai_http_client
 from app.schemas.ai import EmbedResponse
 from app.services.ai_task_executor import AssistantError, response_error, response_exception
+from app.services.provider_diagnostics import gemini_embedding_diagnostic, safe_provider_message
 
 logger = logging.getLogger(__name__)
 
@@ -269,11 +270,23 @@ class AiProviderService:
                 response.raise_for_status()
                 payload = response.json()
         except httpx.HTTPError as exc:
-            if raise_on_error:
-                if isinstance(exc, httpx.HTTPStatusError):
-                    raise response_exception(exc.response) from exc
+            if isinstance(exc, httpx.HTTPStatusError):
+                error = response_exception(exc.response)
+                diagnostic = gemini_embedding_diagnostic(exc.response, api_key=selected_api_key, input_text=text)
+            else:
                 code = "AI_TIMEOUT" if isinstance(exc, httpx.TimeoutException) else "AI_PROVIDER_ERROR"
-                raise AssistantError(code) from exc
+                error = AssistantError(code)
+                diagnostic = {"http_status": None, "google_status": None, "google_reasons": [],
+                              "google_message": "Gemini request timed out." if code == "AI_TIMEOUT"
+                              else "Could not connect to Gemini."}
+            error.provider_diagnostic = diagnostic
+            logger.warning("gemini_embedding_failed %s", json.dumps({
+                **trace_fields(), "provider": "gemini",
+                "model": safe_provider_message(model, api_key=selected_api_key, input_text=text, limit=128),
+                "dimension": settings.ai_embedding_dimension, "error_type": error.code, **diagnostic,
+            }))
+            if raise_on_error:
+                raise error from exc
             return None
 
         values = payload.get("embedding", {}).get("values")
