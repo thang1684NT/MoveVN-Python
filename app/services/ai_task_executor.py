@@ -28,9 +28,11 @@ _MAX_COOLDOWN_SECONDS = 60
 
 
 class AssistantError(Exception):
-    def __init__(self, code: str, *, retry_after_seconds: float | None = None):
+    def __init__(self, code: str, *, retry_after_seconds: float | None = None,
+                 provider_diagnostic: dict | None = None):
         self.code = code
         self.retry_after_seconds = retry_after_seconds
+        self.provider_diagnostic = provider_diagnostic
         super().__init__(code)
 
 
