@@ -193,6 +193,7 @@ class Completion(AssistantModel):
     sources: list[SourceReference] = Field(max_length=6)
     suggest_handoff: bool
     _policy_verified: bool = PrivateAttr(default=False)
+    _verification_digest: str | None = PrivateAttr(default=None)
     _safe_refusal: bool = PrivateAttr(default=False)
 
     @field_validator("content")

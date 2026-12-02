@@ -4,6 +4,9 @@ import asyncio
 import json
 import logging
 import re
+import time
+
+from app.services.assistant_usage import record_response, record_failure, trace_scope
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,11 +45,24 @@ def is_valid_api_base_url(value: str | None) -> bool:
         return False
 
 
+async def post_chat_request(client, url, *, headers, payload, provider):
+    started = time.monotonic()
+    model = payload.get("model") or url.rsplit("/models/", 1)[-1].split(":", 1)[0]
+    try:
+        response = await client.post(url, headers=headers, json=payload)
+    except (httpx.HTTPError, asyncio.CancelledError) as exc:
+        code = "AI_TIMEOUT" if isinstance(exc, (httpx.TimeoutException, asyncio.CancelledError)) else "AI_PROVIDER_ERROR"
+        record_failure(provider, model, (time.monotonic() - started) * 1000, code)
+        raise
+    record_response(response, provider, model, (time.monotonic() - started) * 1000)
+    return response
+
+
 async def _post_with_rate_limit_retry(client: httpx.AsyncClient, url: str, *,
                                       headers: dict[str, str], payload: dict[str, Any],
                                       provider: str) -> httpx.Response:
     """POST once; on 429 honour Retry-After (capped) and retry a single time."""
-    response = await client.post(url, headers=headers, json=payload)
+    response = await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
     if response.status_code != 429:
         return response
     delay = 2.0
@@ -57,13 +73,14 @@ async def _post_with_rate_limit_retry(client: httpx.AsyncClient, url: str, *,
     delay = min(max(delay, 1.0), MAX_RATE_LIMIT_DELAY_SECONDS)
     logger.warning("%s rate limited; backing off %.0fs before one retry", provider, delay)
     await asyncio.sleep(delay)
-    return await client.post(url, headers=headers, json=payload)
+    with trace_scope(reason="rate_limit_retry"):
+        return await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
 
 
 async def _post_chat(client, url, *, headers, payload, provider, retry_rate_limit):
     if retry_rate_limit:
         return await _post_with_rate_limit_retry(client, url, headers=headers, payload=payload, provider=provider)
-    return await client.post(url, headers=headers, json=payload)
+    return await post_chat_request(client, url, headers=headers, payload=payload, provider=provider)
 
 
 @dataclass

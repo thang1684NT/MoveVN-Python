@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 import logging
+from app.services.assistant_usage import trace_scope, trace_fields
 import math
 import time
 from collections import OrderedDict
@@ -194,8 +195,11 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
                 fair_slice = remaining / max(1, available)
                 timeout = min(float(config.get("timeoutSeconds") or 30), remaining,
                               max(minimum_attempt_seconds, fair_slice))
-            async with asyncio.timeout(timeout):
-                result = await invoke(copy.deepcopy(config))
+            with trace_scope(task=task_code, task_config_id=config.get("taskConfigId"), api_key_id=config.get("providerKeyId"),
+                             attempt=attempted, stage=trace_fields().get("stage", task_code),
+                             reason="fallback" if attempted > 1 else trace_fields().get("reason", "initial")):
+                async with asyncio.timeout(timeout):
+                    result = await invoke(copy.deepcopy(config))
         except AssistantError as exc:
             error = exc
         except (TimeoutError, httpx.TimeoutException):
@@ -216,6 +220,7 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
                             if candidate_index not in rejected_configs and _rate_limit_identity(candidate) not in rate_limited
                             and _rate_limit_identity(candidate) not in cooldowns), None)
         logger.info("ai_task_attempt %s", json.dumps({
+            **trace_fields(), "reason": "fallback" if attempted > 1 else trace_fields().get("reason", "initial"),
             "task": task_code, "task_config_id": config.get("taskConfigId"), "priority": config.get("priority"),
             "provider": config.get("provider"), "model": config.get("executedModel", config.get("model")),
             "api_key_id": config.get("providerKeyId"), "attempt": attempted,

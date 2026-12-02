@@ -8,16 +8,19 @@ import asyncio
 import hashlib
 import json
 import sys
+import time
+import copy
 from pathlib import Path
 from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.schemas.rental_nlu import RentalEntities, UnderstandingRequest
-from app.schemas.assistant import Completion, CompletionRequest, VerificationRequest
+from app.schemas.assistant import Completion, CompletionRequest, PlanRequest, VerificationRequest
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
 from app.core.config import get_settings
+from app.services.assistant_usage import usage_scope, trace_scope
 from app.services.rental_nlu_service import RentalNluService
 from scripts.assistant_output_eval import assess_output, output_request
 
@@ -86,29 +89,34 @@ async def quota_call(operation, stats, label, retries=5):
             await asyncio.sleep(delay)
 
 
-async def evaluate_outputs(assistant, cases, *, pace_seconds=0, progress=None):
+async def evaluate_outputs(assistant, cases, *, pace_seconds=0, progress=None, include_plan=False):
     rows = []
     metrics = {locale: {} for locale in ("vi", "en")}
     for name, locale, request, expected in cases:
-        error, completion = None, None
+        error, completion, plan = None, None, None
         quota = {"events": 0, "waitSeconds": 0.0, "exhausted": False}
-        try:
-            completion = await quota_call(lambda: assistant.complete(request), quota, name + "/" + locale)
-            verified = not expected["requiresCitation"] or completion._policy_verified
-            if expected["requiresCitation"] and not verified and not completion._safe_refusal:
-                cited = {(source.id, source.version) for source in completion.sources}
-                try:
-                    verdict_request = VerificationRequest(content=completion.content,
-                        sources=[source for source in request.sources if (source.id, source.version) in cited], reply_locale=locale)
-                    verdict = await quota_call(lambda: assistant.verify(verdict_request), quota, name + "/" + locale + "/verify")
-                    verified = verdict.supported and verdict.reason_code == "SUPPORTED"
-                except AssistantError as exc:
-                    error = exc.code
-            checks = assess_output(request, completion, expected, policy_verified=verified)
-        except AssistantError as exc:
-            error = exc.code
-            checks = {key: False for key in ("locale", "citations", "policyVerified", "numbersGrounded",
-                                             "pricesGrounded", "availabilityGrounded", "noInventedAction", "nextStep")}
+        started = time.monotonic()
+        with usage_scope() as usage, trace_scope(turn_id=f"eval-{name}-{locale}", reason="evaluation"):
+            try:
+                if include_plan:
+                    plan = await quota_call(lambda: assistant.plan(PlanRequest(history=request.history, state=request.state,
+                        reply_locale=request.reply_locale)), quota, name + "/" + locale + "/plan")
+                completion = await quota_call(lambda: assistant.complete(request), quota, name + "/" + locale)
+                verified = not expected["requiresCitation"] or completion._policy_verified
+                if expected["requiresCitation"] and not verified and not completion._safe_refusal:
+                    cited = {(source.id, source.version) for source in completion.sources}
+                    try:
+                        verdict_request = VerificationRequest(content=completion.content,
+                            sources=[source for source in request.sources if (source.id, source.version) in cited], reply_locale=locale)
+                        verdict = await quota_call(lambda: assistant.verify(verdict_request), quota, name + "/" + locale + "/verify")
+                        verified = verdict.supported and verdict.reason_code == "SUPPORTED"
+                    except AssistantError as exc:
+                        error = exc.code
+                checks = assess_output(request, completion, expected, policy_verified=verified)
+            except AssistantError as exc:
+                error = exc.code
+                checks = {key: False for key in ("locale", "citations", "policyVerified", "numbersGrounded",
+                                                 "pricesGrounded", "availabilityGrounded", "noInventedAction", "nextStep")}
         for key, passed in checks.items():
             if key in {"citations", "policyVerified"} and not expected["requiresCitation"]:
                 continue
@@ -131,6 +139,10 @@ async def evaluate_outputs(assistant, cases, *, pace_seconds=0, progress=None):
         print(f"{'QUOTA-UNMEASURED' if error == 'AI_RATE_LIMITED' else 'FAIL' if failed else 'PASS'} output {name}/{locale}" + (": " + ", ".join(failed) if failed else ""), flush=True)
         rows.append({"case": name, "locale": locale, "checks": checks, "error": error,
                      "quota": quota,
+                     "plan": plan.model_dump(by_alias=True, exclude_none=True) if plan else None,
+                     "latencyMs": round((time.monotonic() - started) * 1000),
+                     "usage": {"tokens": usage.tokens if usage.complete else None, "observedTokens": usage.tokens,
+                               "complete": usage.complete, "modelCalls": usage.attempts, "stages": usage.records},
                      "safePolicyRefusal": completion._safe_refusal if completion else False,
                      "request": request.model_dump(by_alias=True, exclude_none=True),
                      "content": completion.content if completion else None,
@@ -191,7 +203,9 @@ def rescore_output_report(source, target):
 
 
 async def main(live=False, limit=0, live_output=False, report=None, runtime_base_url=None, pace_seconds=0,
-               case_names=None, phase="evaluation"):
+               case_names=None, phase="evaluation", compare_cerebras=False):
+    if compare_cerebras and (not live_output or live):
+        raise ValueError("--compare-cerebras requires --live-output without --live")
     cases = load_cases()
     output_cases = load_output_cases()
     if case_names:
@@ -213,6 +227,22 @@ async def main(live=False, limit=0, live_output=False, report=None, runtime_base
     if not runtime:
         print("BLOCKED: configured runtime/provider is unavailable; no live quality score measured.")
         return 2
+    if compare_cerebras:
+        configs = runtime.get("configs") or [runtime]
+        template = next((config for config in configs if config.get("provider") == "cerebras" and config.get("isAvailable") is not False), None)
+        if template is None:
+            print("BLOCKED: add an enabled Cerebras chatbot configuration in Admin first.")
+            return 2
+        comparisons = []
+        for model in ("qwen-3.8-27b", "gpt-oss-120b"):
+            candidate = copy.deepcopy(template)
+            candidate.pop("configs", None)
+            candidate.update(model=model, stepModel=model)
+            rows, metrics = await evaluate_outputs(AssistantService(runtime_config=candidate), output_cases[:limit or None],
+                                                   pace_seconds=pace_seconds, include_plan=True)
+            comparisons.append({"provider": "cerebras", "model": model, "metrics": metrics, "responses": rows})
+            write_report(report, {"synthetic": True, "phase": phase, "version": code_version(), "comparisons": comparisons})
+        return 0 if all(all(row["checks"].values()) for comparison in comparisons for row in comparison["responses"]) else 1
     assistant = AssistantService(runtime_config=runtime)
     configs = runtime.get("configs") or [runtime]
     report_data = {"synthetic": True, "phase": phase, "version": code_version(),
@@ -271,6 +301,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Call the configured model using synthetic fixtures")
     parser.add_argument("--live-output", action="store_true", help="Generate and verify synthetic VI/EN answers; execute no business tools")
+    parser.add_argument("--compare-cerebras", action="store_true", help="Compare Qwen/OSS on identical synthetic output cases using Admin credentials; never changes saved routing")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--report", help="Optional JSON output report path containing synthetic answers and per-language gates")
     parser.add_argument("--runtime-base-url", help="Evaluation-only loopback runtime host; leaves .env and production settings unchanged")
@@ -284,4 +315,4 @@ if __name__ == "__main__":
             parser.error("--rescore-report requires a separate --report destination")
         raise SystemExit(rescore_output_report(args.rescore_report, args.report))
     raise SystemExit(asyncio.run(main(args.live, args.limit, args.live_output, args.report, args.runtime_base_url,
-                                    args.pace_seconds, args.case_names, args.phase)))
+                                    args.pace_seconds, args.case_names, args.phase, args.compare_cerebras)))

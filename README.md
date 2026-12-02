@@ -158,3 +158,39 @@ phải trỏ đến backend mà Python truy cập được để lấy cấu hì
 
 Tài liệu API: [OpenAI compatibility](https://inference-docs.cerebras.ai/resources/openai),
 [reasoning](https://inference-docs.cerebras.ai/capabilities/reasoning).
+
+## Giảm lượt gọi và token chatbot
+
+- Câu chính sách rõ ràng, không kèm tìm xe/đơn thuê và không có câu hỏi đang chờ
+  xử lý, được lập kế hoạch bằng luật tại `/assistant/plan`; không gọi model cho bước này.
+  Câu nhiều ý, yêu cầu dữ liệu đang thay đổi hoặc tham chiếu chưa rõ vẫn dùng planner.
+- Python sinh và xác minh câu trả lời chính sách. Header nội bộ
+  `X-Assistant-Verified-Digest` gắn kết quả với đúng nội dung, phiên bản, đoạn trích,
+  hash và phạm vi/hiệu lực của nguồn. Backend kiểm tra lại nguồn CMS, chỉ dùng lại
+  khi dấu xác nhận khớp. Thiếu header hoặc nội dung/nguồn thay đổi thì vẫn xác minh.
+  Nội dung sau ghép câu hỏi hoặc đổi ngôn ngữ cũng phải được kiểm tra lại nếu khác.
+- Model nhận nguồn sát chủ đề, bỏ bản trùng và metadata vận chuyển. Giữ nguyên
+  toàn bộ đoạn trích, điều kiện, ngoại lệ và phạm vi áp dụng. Các chunk cùng chính
+  sách được giữ/bỏ theo nhóm; quá lớn để giữ đủ bằng chứng thì trả lỗi kích thước.
+- Mỗi HTTP call tới model có log `ai_model_call`: `turn_id`, `stage`, `reason`,
+  provider/model, attempt, thời gian, input/output/total/cached/reasoning token.
+  Các lý do gồm initial, fallback, schema_repair, source_repair, citation_repair,
+  input_size_repair, evidence_repair, verification_repair và answer_changed.
+  Không ghi câu hỏi, đoạn trích, API key hay nội dung trả lời vào log.
+  Token thiếu được đánh dấu chưa đo đủ; không coi là model miễn phí/không dùng token.
+
+Triển khai cả backend và Python để bỏ lượt verify trùng; bản cũ thiếu header vẫn
+được xác minh theo luồng cũ. Test tiếp tục nằm trong Git, `tests/` được loại khỏi
+Docker image bằng `.dockerignore`.
+
+So sánh Qwen/OSS bằng cùng bộ câu hỏi VI/EN có sẵn, không thay cấu hình Admin:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/evaluate_assistant_bilingual.py --live-output --compare-cerebras --case cancellation_policy --case browse_model --limit 4 --report ..\.test-artifacts\cerebras-comparison.json
+```
+
+Lệnh trên gọi API thật bằng cấu hình Cerebras trong Admin và có phát sinh token.
+Report lưu chất lượng theo các kiểm tra có sẵn, thời gian, số lượt và token từng
+bước, kể cả repair/fallback. Chạy không có `--live-output` chỉ kiểm tra fixture
+offline, không đo chất lượng hoặc token model. Chưa tự đổi model cho từng vai trò;
+cần xem kết quả thực tế và đơn giá tài khoản trước khi quyết định.

@@ -14,6 +14,9 @@ from app.services.ai_task_executor import AssistantError, execute_ai_task, respo
 from app.services.assistant_service import AssistantService
 from app.services.agent_service import AgentService
 
+# Monotonic timestamps are floats; allow sub-microsecond subtraction rounding.
+CLOCK_TOLERANCE = 1e-6
+
 
 def request():
     return StepRequest.model_validate({"now": "2026-10-02T10:00:00+07:00", "userRole": "Customer",
@@ -180,7 +183,7 @@ def test_explicit_attempt_timeout_still_respects_admin_and_overall_limits(monkey
     limits.clear()
     assert run(execute_ai_task("vehicle_reranker", config(timeoutSeconds=30), AsyncMock(return_value="ok"),
                               budget_seconds=0.05, attempt_timeout_seconds=10)) == "ok"
-    assert 0 < limits[0] <= 0.05
+    assert 0 < limits[0] <= 0.05 + CLOCK_TOLERANCE
 
 
 @pytest.mark.parametrize("bad", [None, "", "not-json", '{"content":""}', '{"content":7}'])
@@ -326,7 +329,7 @@ def test_cooldown_does_not_cross_credentials_endpoints_or_executed_models():
             assert await execute_ai_task("vehicle_chatbot", {**original, **changed}, invoke) == "ok"
         with pytest.raises(AssistantError, match="AI_RATE_LIMITED") as error:
             await execute_ai_task("vehicle_chatbot", original, invoke)
-        assert 0 < error.value.retry_after_seconds <= 15
+        assert 0 < error.value.retry_after_seconds <= 15 + CLOCK_TOLERANCE
 
     run(exercise())
     assert len(calls) == 4
@@ -341,7 +344,8 @@ def test_cooldown_is_bounded_and_clamps_provider_retry_after():
             executor._remember_rate_limit(cache, ("test", key), AssistantError("AI_RATE_LIMITED", retry_after_seconds=999999))
         assert len(cache) == executor._MAX_COOLDOWNS
         assert ("test", 0) not in cache
-        assert all(0 < expiry - executor.time.monotonic() <= 60 for expiry in cache.values())
+        # Float timestamp subtraction can exceed the exact cap by a few ULPs.
+        assert all(0 < expiry - executor.time.monotonic() <= 60 + CLOCK_TOLERANCE for expiry in cache.values())
 
     run(exercise())
 
@@ -372,7 +376,7 @@ def test_http_status_failure_carries_retry_after_into_cooldown():
         for _ in range(2):
             with pytest.raises(AssistantError, match="AI_RATE_LIMITED") as error:
                 await execute_ai_task("vehicle_chatbot", config(keys=(11,)), invoke)
-            assert 0 < error.value.retry_after_seconds <= 12
+            assert 0 < error.value.retry_after_seconds <= 12 + CLOCK_TOLERANCE
 
     run(exercise())
     assert calls == [11]

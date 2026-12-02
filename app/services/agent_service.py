@@ -11,7 +11,8 @@ from pydantic import ValidationError
 
 from app.schemas.assistant import AgentCall, AgentStep, StepRequest
 from app.services.ai_runtime_config_service import AiRuntimeConfigService
-from app.services.ai_provider_service import CHAT_PROVIDERS, cerebras_request_options, is_valid_api_base_url
+from app.services.ai_provider_service import CHAT_PROVIDERS, cerebras_request_options, is_valid_api_base_url, post_chat_request
+from app.services.assistant_usage import trace_scope, trace_fields
 from app.services.ai_task_executor import (AssistantError, execute_ai_task, ordered_configs,
                                           response_exception, output_validator, validate_output)
 from app.services.rental_semantics import RENTAL_SEMANTICS
@@ -196,8 +197,10 @@ class AgentService:
                 base = base.rstrip("/") + "/openai"
             async with ai_http_client(timeout=timeout, transport=self.transport) as client:
                 for size_attempt in range(2):
-                    response = await client.post(base.rstrip("/") + "/chat/completions",
-                        headers={"Authorization": "Bearer " + config["apiKey"]}, json=payload)
+                    with trace_scope(stage="agent_final" if request.force_final else "agent_step",
+                                     reason="input_size_repair" if size_attempt else trace_fields().get("reason", "initial")):
+                        response = await post_chat_request(client, base.rstrip("/") + "/chat/completions",
+                            headers={"Authorization": "Bearer " + config["apiKey"]}, payload=payload, provider=provider)
                     if response.status_code == 413 and size_attempt == 0:
                         # A size repair stays on this provider; it is never a fallback trigger.
                         payload["messages"] = prepare(tight=True)

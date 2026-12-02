@@ -1,6 +1,9 @@
 import logging
+import json
+import time
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.routing import APIRoute
 
 from app.core.security import verify_internal_api_key
 from app.schemas.assistant import (Completion, CompletionRequest, Plan, PlanRequest, RetrievalHit,
@@ -9,8 +12,28 @@ from app.services.assistant_service import AssistantError, AssistantService
 from app.services.policy_index_service import PolicyIndexService
 from app.schemas.rental_nlu import Understanding, UnderstandingRequest
 from app.services.rental_nlu_service import RentalNluService
+from app.services.assistant_usage import trace_scope, usage_scope, usage_headers, trace_fields
 
-router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(verify_internal_api_key)])
+
+class AssistantRoute(APIRoute):
+    def get_route_handler(self):
+        original = super().get_route_handler()
+        async def handle(request: Request):
+            started = time.monotonic()
+            with trace_scope(turn_id=request.headers.get("X-Assistant-Request-Id", ""),
+                             stage=request.url.path.rsplit("/", 1)[-1], reason="initial"), usage_scope() as usage:
+                try:
+                    response = await original(request)
+                    response.headers.update(usage_headers(usage))
+                    response.headers["X-Assistant-Request-Id"] = trace_fields()["turn_id"]
+                    return response
+                finally:
+                    logger.info("assistant_request %s", json.dumps({**trace_fields(), "total_tokens": usage.tokens,
+                        "usage_complete": usage.complete, "model_calls": usage.attempts,
+                        "response_time": round((time.monotonic() - started) * 1000)}))
+        return handle
+
+router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=AssistantRoute, dependencies=[Depends(verify_internal_api_key)])
 logger = logging.getLogger(__name__)
 
 from app.schemas.assistant import AgentStep, StepRequest
@@ -93,9 +116,12 @@ async def index_policy_page(page_id: int):
 
 
 @router.post("/complete", response_model=Completion)
-async def complete(request: CompletionRequest, assistant: AssistantService = Depends(service)) -> Completion:
+async def complete(request: CompletionRequest, response: Response, assistant: AssistantService = Depends(service)) -> Completion:
     try:
-        return await assistant.complete(request)
+        result = await assistant.complete(request)
+        if result._policy_verified and result._verification_digest:
+            response.headers["X-Assistant-Verified-Digest"] = result._verification_digest
+        return result
     except AssistantError as exc:
         raise error_response(exc) from exc
 
