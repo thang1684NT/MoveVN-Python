@@ -17,7 +17,7 @@ def knowledge_topic(text):
         return "vehicle_listing"
     if re.search(r"\b(?:chu xe|car owner|vehicle owner|host)\b", text) and re.search(r"\b(?:dang (?:ky|ki)|tro thanh|lam chu xe|tong quan|register|registration|become|onboarding|overview|sign up)\b", text):
         return "owner_onboarding"
-    if re.search(r"\b(?:quy trinh (?:thue|dat)|(?:huong dan|cach) (?:dat|thue) xe|rental (?:process|steps)|booking (?:process|guide)|how (?:do i|to) (?:rent|book))\b", text):
+    if re.search(r"\b(?:quy trinh (?:thue|dat)|(?:huong dan|cach) (?:dat|thue) xe|(?:thue|dat) xe.*(?:buoc|can lam)|rental (?:process|steps)|booking (?:process|guide)|how (?:do i|to) (?:rent|book))\b", text):
         return "rental_process"
     return None
 
@@ -25,7 +25,7 @@ def knowledge_topic(text):
 def standalone_knowledge_query(text):
     folded = normalize(text)
     topic = knowledge_topic(text)
-    if not topic or len(text) > 500 or not re.search(r"\b(?:huong dan|quy trinh|thu tuc|cach|buoc|the nao|nhu nao|lam sao|how|steps?|process|procedure)\b", folded):
+    if not topic or len(text) > 500 or not re.search(r"\b(?:huong dan|quy trinh|thu tuc|cach|buoc|can lam|the nao|nhu nao|lam sao|how|steps?|process|procedure)\b", folded):
         return None
     # Instructions on using the product do not authorize performing the action.
     # Mixed catalog/current-booking requests continue through the semantic planner.

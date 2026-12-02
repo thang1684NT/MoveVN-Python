@@ -203,3 +203,31 @@ Report lưu chất lượng theo các kiểm tra có sẵn, thời gian, số l�
 bước, kể cả repair/fallback. Chạy không có `--live-output` chỉ kiểm tra fixture
 offline, không đo chất lượng hoặc token model. Chưa tự đổi model cho từng vai trò;
 cần xem kết quả thực tế và đơn giá tài khoản trước khi quyết định.
+# Chatbot scope and bounded verification
+
+The assistant can give general vehicle/rental advice (including initial breakdown
+guidance) without a CMS article. Platform commitments, policy, contacts and live
+business facts still require authoritative CMS/tool evidence. Both legacy and native
+prompts share this scope; cars and motorbikes are supported by catalog search.
+
+Standalone policy questions use the latest question instead of an unrelated pending
+search. `GENERAL_ADVICE` skips policy retrieval. Policy completion shares one rewrite
+allowance across citations, JSON and evidence problems; the final verifier receives
+the latest question and applicable tool facts. The trusted receipt binds question,
+final content and source snapshots. Safe server-generated fallbacks are marked by an
+internal header to avoid verifying the same refusal again.
+
+Internal `X-Assistant-Calls-Remaining` caps physical chat POSTs, including fallback and
+repairs. Responses, including errors, expose `X-Assistant-Model-Calls` alongside usage.
+AI Search shares these limits only when called as part of an assistant turn; normal
+standalone search is unchanged. Embedding tokens are outside the chat-token proxy.
+Logs include provider `finish_reason`; verification now allows up to 1,200 completion
+tokens (subject to Admin's smaller configured limit) so reasoning does not exhaust
+a 300-token budget before producing verdict JSON.
+
+`scripts/compare_assistant_conversations.py` compares a baseline checkout and current
+Python on identical authorized conversation/CMS snapshots and one Admin Cerebras
+profile. Credentials pass through worker stdin and are excluded from reports. It
+does not execute business tools or measure browser/backend/embedding latency. Review
+full answers against sources; passing mocked checks or keyword checks is not a
+production answer-quality score.

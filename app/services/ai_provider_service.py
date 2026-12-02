@@ -46,6 +46,8 @@ def is_valid_api_base_url(value: str | None) -> bool:
 
 
 async def post_chat_request(client, url, *, headers, payload, provider):
+    from app.services.assistant_usage import before_chat_request
+    before_chat_request()
     started = time.monotonic()
     model = payload.get("model") or url.rsplit("/models/", 1)[-1].split(":", 1)[0]
     try:

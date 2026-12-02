@@ -48,7 +48,6 @@ def test_clear_policy_question_skips_model_planning(question):
     ("How can I cancel my booking?", None),
     ("Chính sách hủy đơn 123 thế nào?", None),
     ("Cái đó thì sao?", None),
-    ("Chính sách hủy xe thế nào?", {"memory": {"pendingQuestion": "Ngày trả xe?"}}),
     ("Chính sách hủy xe thế nào?", {"memory": "invalid"}),
 ])
 def test_mixed_live_or_contextual_questions_keep_planner(question, state):
@@ -134,7 +133,7 @@ def test_internal_http_receipt_and_usage_only_describe_actual_verified_answer(mo
     assert result.headers["X-Assistant-Usage-Complete"] == "true"
     assert result.headers["X-Assistant-Request-Id"] == "turn-123"
     if supported:
-        assert result.headers["X-Assistant-Verified-Digest"] == verification_digest(result.json()["content"], [Source.model_validate(SOURCE)])
+        assert result.headers["X-Assistant-Verified-Digest"] == verification_digest(result.json()["content"], [Source.model_validate(SOURCE)], request["history"][-1]["content"])
     else:
         assert "X-Assistant-Verified-Digest" not in result.headers
     assert "verificationDigest" not in result.json()

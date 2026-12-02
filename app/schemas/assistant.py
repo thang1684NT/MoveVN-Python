@@ -195,6 +195,7 @@ class Completion(AssistantModel):
     _policy_verified: bool = PrivateAttr(default=False)
     _verification_digest: str | None = PrivateAttr(default=None)
     _safe_refusal: bool = PrivateAttr(default=False)
+    _source_excerpt: bool = PrivateAttr(default=False)
 
     @field_validator("content")
     @classmethod
@@ -205,8 +206,10 @@ class Completion(AssistantModel):
 
 
 class VerificationRequest(AssistantModel):
+    question: str | None = Field(default=None, max_length=64000)
     content: str = Field(min_length=1, max_length=8000)
     sources: list[Source] = Field(max_length=6)
+    tool_results: list[ToolResult] = Field(default_factory=list, max_length=3)
     reply_locale: Literal["vi", "en"] = "vi"
 
 

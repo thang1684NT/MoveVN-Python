@@ -1,7 +1,7 @@
 """Shared interpretation rules for NLU, read-only planning and tool execution."""
 
 RENTAL_SEMANTICS = """
-MoveVN offers SELF-DRIVE CAR RENTAL ONLY, no drivers or motorbikes.
+MoveVN supports SELF-DRIVE CARS AND MOTORBIKES from the catalog; it does not provide drivers.
 Help for vehicle owners is also in scope: owner registration, vehicle listing,
 documents/moderation and payouts. These how-to questions use current CMS knowledge;
 they are distinct from a renter placing a booking and never authorize an action.

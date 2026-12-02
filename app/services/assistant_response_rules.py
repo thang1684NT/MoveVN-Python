@@ -2,6 +2,9 @@
 import json
 import re
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from unidecode import unidecode
+from app.services.cms_evidence import readable_excerpt
 
 from app.services.policy_query import normalize
 
@@ -64,6 +67,62 @@ def unverified_completed_action(text, tool_results):
 def numeric_tokens(text):
     return {str(int(match.replace(",", "").replace(".", "")))
             for match in re.findall(r"\d+(?:[.,]\d+)*", text)}
+
+
+def policy_quantity_issues(text, sources, tool_results):
+    """Check percentages/licence classes, not list labels or every digit in prose.
+
+    Necessary, not sufficient: the semantic verifier still checks what a number
+    applies to and its conditions. General advice cannot invent licence classes.
+    """
+    evidence = "\n".join(readable_excerpt(source.excerpt) for source in sources)
+    evidence += "\n" + json.dumps([tool.data for tool in tool_results], ensure_ascii=False)
+    # Duration/clock conditions are checked semantically and by clocks_grounded;
+    # treating every '14h' as a duration recreates the old numeric false positives.
+    pattern = r"(?<!\w)(\d+(?:[.,]\d+)?)\s*(%)"
+    def quantities(value):
+        return {(str(Decimal(n.replace(',', '.')).normalize()), unit)
+                for n, unit in re.findall(pattern, normalize(value))}
+    issues = []
+    if sources:
+        allowed = quantities(evidence)
+        # Public DTO percentages are numeric rather than prose.
+        for tool in tool_results:
+            for key, value in tool.data.items():
+                if key.lower().endswith("percent") and isinstance(value, (int, float)):
+                    allowed.add((str(Decimal(str(value)).normalize()), "%"))
+        issues.extend("unsupported_quantity:" + n + unit for n, unit in sorted(quantities(text) - allowed))
+    # Preserve case on the class code. Lowercasing 'khách hàng để ...'
+    # incorrectly turns 'hàng để' into a claim about licence class DE.
+    classes = r"\b(?i:hang|class|bang|gplx)\s+(?i:lai\s+xe\s+)?(A[12]?|B[12E]?|C[1E]?|D[12E]?|E|F[BCDE]?)\b"
+    claimed = {code.lower() for code in re.findall(classes, unidecode(text))}
+    available = {code.lower() for code in re.findall(classes, unidecode(evidence))}
+    for tool in tool_results:
+        if isinstance(tool.data.get("requiredLicenseClassCode"), str):
+            available.add(normalize(tool.data["requiredLicenseClassCode"]))
+    issues.extend("unsupported_licence_class:" + code for code in sorted(claimed - available))
+    return issues
+
+
+def support_channel_issues(text, sources):
+    """Do not broaden explicit channel eligibility using a general disputes page."""
+    allowed = set()
+    for source in sources:
+        evidence = normalize(readable_excerpt(source.excerpt))
+        for match in re.finditer(r"\b(?:kenh\s+)?ticket\b[^.!?\n]{0,70}\b(?:danh cho|for|available to)\b([^.!?\n]{1,80})", evidence):
+            scope = match.group(1)
+            if re.search(r"\b(khach thue|customers?|renters?)\b", scope):
+                allowed.add("customer")
+            if re.search(r"\b(chu xe|owners?)\b", scope):
+                allowed.add("owner")
+    if allowed == {"customer"}:
+        for clause in re.split(r"[.!?;\n]", normalize(text)):
+            if ("ticket" in clause and re.search(r"\b(chu xe|owners?|ca hai ben|hai ben deu|both parties|everyone)\b", clause)
+                    and not re.search(r"\b(khong|chua|not|cannot|can't)\b", clause)):
+                return ["ticket_channel_is_for_renters; do_not_extend_it_to_owners_or_merge_it_with_dispute_claims"]
+            if "ticket" in clause and re.search(r"\d+\s*(gio|hours?|duong dan|bang chung|links?)", clause):
+                return ["ticket_and_dispute_are_different_channels; do_not_attach_dispute_deadlines_or_evidence_limits_to_ticket"]
+    return []
 
 
 def narrative_numbers_grounded(text, tool_results, sources, customer, state=None):

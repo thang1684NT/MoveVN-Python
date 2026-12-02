@@ -28,13 +28,15 @@ def simple_policy_query(request):
     memory = (request.state or {}).get("memory") or {}
     if not isinstance(memory, dict):
         return None
-    if any(memory.get(key) for key in ("blockedFields", "unresolvedTopics", "pendingQuestion")):
+    # An explicit standalone policy question is independent of an old search's
+    # pending dates/budget. Referential questions still need the semantic planner.
+    if re.search(r"\b(cai do|viec do|nhu tren|xe nay|xe do|that one|this vehicle|what about that)\b", folded):
         return None
     if re.search(r"\b(tim|find|search|so sanh|compare|goi y|recommend|co xe|con xe|xe nao|available|availability|gia xe|gia thue|bao gia|quote|dat xe|book|my booking|don cua toi|trang thai|status|huy don|huy giup|huy ho|giup toi huy|please cancel|cancel my|cancel booking|thanh toan ho|pay my)\b|(?:don|booking|xe)\s*#?\s*\d+|\d{1,2}[/\-]\d{1,2}", folded):
         return None
     if re.search(r"\b(promotions?|discounts?|promo|khuyen mai|ma giam gia|uu dai|bookings?|don thue|giup toi|giup minh|ho toi|ho minh|doi xe|today|tomorrow|tonight|weekend|hom nay|ngay mai|cuoi tuan)\b", folded):
         return None
-    if not re.search(r"\b(chinh sach|quy dinh|dieu kien|thu tuc|policy|policies|rules|requirements|what|which|how|can i|do i|co can|can gi|bao nhieu|the nao|nhu nao|khong|khong a)\b|\?", folded):
+    if not re.search(r"\b(chinh sach|quy dinh|dieu kien|thu tuc|policy|policies|rules|requirements|what|which|how|can i|do i|co can|can gi|can mang|giay to gi|bao nhieu|the nao|nhu nao|lam gi|giai quyet|xu ly|khong|khong a)\b|\?", folded):
         return None
     return text
 
@@ -89,13 +91,13 @@ def source_groups(sources):
     return [ids for ids, _ in groups]
 
 
-def verification_digest(content, sources):
+def verification_digest(content, sources, question=""):
     """v1: length-prefixed UTF-8 fields; the C# adapter uses the same format.
 
     Source order is irrelevant. Excerpts, page versions and policy hashes are
     bound, so neither another answer nor a newer policy can reuse this receipt.
     """
-    fields = ["movevn-policy-v1", content]
+    fields = ["movevn-policy-v2", question, content] if question else ["movevn-policy-v1", content]
     def date_field(value):
         if not value:
             return ""

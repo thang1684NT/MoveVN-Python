@@ -21,7 +21,36 @@ class Usage:
 
 _usage: ContextVar[Usage | None] = ContextVar("assistant_llm_usage", default=None)
 _trace: ContextVar[dict | None] = ContextVar("assistant_call_trace", default=None)
+_call_budget: ContextVar[dict | None] = ContextVar("assistant_call_budget", default=None)
+_call_reserve: ContextVar[int] = ContextVar("assistant_call_reserve", default=0)
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def call_budget_scope(limit=6):
+    token = _call_budget.set({"limit": max(0, min(8, limit)), "used": 0})
+    try:
+        yield
+    finally:
+        _call_budget.reset(token)
+
+
+@contextmanager
+def reserve_calls(count):
+    token = _call_reserve.set(count)
+    try:
+        yield
+    finally:
+        _call_reserve.reset(token)
+
+
+def before_chat_request():
+    budget = _call_budget.get()
+    if budget is not None:
+        if budget["used"] >= budget["limit"] - _call_reserve.get():
+            from app.services.ai_task_executor import AssistantError
+            raise AssistantError("AI_CALL_BUDGET_EXCEEDED")
+        budget["used"] += 1
 
 
 @contextmanager
@@ -57,6 +86,8 @@ def record_response(response, provider, model, elapsed_ms):
     payload = mapping(payload)
     usage = mapping(payload.get("usage"))
     metadata = mapping(payload.get("usageMetadata"))
+    choices = payload.get("choices")
+    choices = choices if isinstance(choices, list) else []
     def count(value):
         return value if valid_tokens(value) else None
     event = {
@@ -67,6 +98,8 @@ def record_response(response, provider, model, elapsed_ms):
         "total_tokens": total, "usage_complete": total is not None,
         "cached_tokens": count(mapping(usage.get("prompt_tokens_details")).get("cached_tokens", metadata.get("cachedContentTokenCount"))),
         "reasoning_tokens": count(mapping(usage.get("completion_tokens_details")).get("reasoning_tokens", metadata.get("thoughtsTokenCount"))),
+        "finish_reason": next((choice.get("finish_reason") for choice in choices
+                               if isinstance(choice, dict)), None),
     }
     if usage_state := _usage.get():
         usage_state.records.append(event)
@@ -109,7 +142,8 @@ def note_tokens(value):
 
 
 def usage_headers(usage: Usage) -> dict[str, str]:
-    return {"X-Assistant-Tokens": str(usage.tokens), "X-Assistant-Usage-Complete": str(usage.complete).lower()}
+    return {"X-Assistant-Tokens": str(usage.tokens), "X-Assistant-Usage-Complete": str(usage.complete).lower(),
+            "X-Assistant-Model-Calls": str(usage.attempts)}
 
 
 def extract_tokens(payload) -> int | None:

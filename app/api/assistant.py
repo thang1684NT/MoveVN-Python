@@ -4,6 +4,7 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse
 
 from app.core.security import verify_internal_api_key
 from app.schemas.assistant import (Completion, CompletionRequest, Plan, PlanRequest, RetrievalHit,
@@ -12,7 +13,7 @@ from app.services.assistant_service import AssistantError, AssistantService
 from app.services.policy_index_service import PolicyIndexService
 from app.schemas.rental_nlu import Understanding, UnderstandingRequest
 from app.services.rental_nlu_service import RentalNluService
-from app.services.assistant_usage import trace_scope, usage_scope, usage_headers, trace_fields
+from app.services.assistant_usage import trace_scope, usage_scope, usage_headers, trace_fields, call_budget_scope
 
 
 class AssistantRoute(APIRoute):
@@ -20,10 +21,15 @@ class AssistantRoute(APIRoute):
         original = super().get_route_handler()
         async def handle(request: Request):
             started = time.monotonic()
+            raw_limit = request.headers.get("X-Assistant-Calls-Remaining", "6")
+            limit = int(raw_limit) if raw_limit.isascii() and raw_limit.isdigit() and len(raw_limit) <= 2 else 6
             with trace_scope(turn_id=request.headers.get("X-Assistant-Request-Id", ""),
-                             stage=request.url.path.rsplit("/", 1)[-1], reason="initial"), usage_scope() as usage:
+                             stage=request.url.path.rsplit("/", 1)[-1], reason="initial"), usage_scope() as usage, call_budget_scope(limit):
                 try:
-                    response = await original(request)
+                    try:
+                        response = await original(request)
+                    except HTTPException as exc:
+                        response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=exc.headers)
                     response.headers.update(usage_headers(usage))
                     response.headers["X-Assistant-Request-Id"] = trace_fields()["turn_id"]
                     return response
@@ -31,6 +37,16 @@ class AssistantRoute(APIRoute):
                     logger.info("assistant_request %s", json.dumps({**trace_fields(), "total_tokens": usage.tokens,
                         "usage_complete": usage.complete, "model_calls": usage.attempts,
                         "response_time": round((time.monotonic() - started) * 1000)}))
+        return handle
+
+
+class AssistantSearchRoute(AssistantRoute):
+    """Share the chat budget/usage only for searches belonging to an assistant turn."""
+    def get_route_handler(self):
+        plain = APIRoute.get_route_handler(self)
+        measured = super().get_route_handler()
+        async def handle(request: Request):
+            return await (measured(request) if request.headers.get("X-Assistant-Request-Id") else plain(request))
         return handle
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=AssistantRoute, dependencies=[Depends(verify_internal_api_key)])
@@ -121,6 +137,8 @@ async def complete(request: CompletionRequest, response: Response, assistant: As
         result = await assistant.complete(request)
         if result._policy_verified and result._verification_digest:
             response.headers["X-Assistant-Verified-Digest"] = result._verification_digest
+        if result._safe_refusal:
+            response.headers["X-Assistant-Response-Kind"] = "safe_refusal"
         return result
     except AssistantError as exc:
         raise error_response(exc) from exc
