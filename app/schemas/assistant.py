@@ -84,6 +84,8 @@ class Plan(AssistantModel):
     def search_intent_has_catalog_lookup(self, info: ValidationInfo):
         if self.intent == "VEHICLE_SEARCH" and not any(tool.name == "vehicles.search" for tool in self.tools):
             raise ValueError("Vehicle search intent requires vehicles.search, not policy-only retrieval")
+        if self.intent in {"BOOKING_REQUEST", "CREATE_BOOKING"} and not any(tool.name in {"vehicles.detail", "vehicles.search"} for tool in self.tools):
+            raise ValueError("Booking request requires a selected vehicle lookup or catalog search; use CLARIFICATION when no vehicle can be selected")
         request = (info.context or {}).get("request")
         if request is not None:
             filters = (request.state or {}).get("activeFilters") or {}
