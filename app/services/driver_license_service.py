@@ -1,4 +1,6 @@
 ﻿import re
+import unicodedata
+from datetime import date
 
 from app.core.config import get_settings
 from app.schemas.common import DocumentType, Recommendation, VehicleType
@@ -21,6 +23,32 @@ from app.services.license_rules import (
 from app.services.ocr_service import OcrLine, OcrProcessingError, OcrUnavailableError, PaddleOcrService
 from app.services.text_similarity import ratio
 from app.services.vietnamese_text import normalize_compare_text, normalize_display_text
+
+# Nhãn hạn GPLX đã bỏ dấu, giữ nguyên dấu phân cách ngày.
+# Thứ tự ưu tiên: cụm dài trước cụm ngắn để tránh match thiếu.
+_EXPIRY_LABEL_PATTERN = (
+    r"(?:co\s*gia\s*tri\s*den|gia\s*tri\s*den|han\s*den|ngay\s*het\s*han|"
+    r"het\s*han|han\s*su\s*dung|expiration\s*date|date\s*of\s*expiry|"
+    r"expiry|expires|valid\s*until)"
+)
+_DATE_DAY_FIRST_PATTERN = (
+    r"(?P<day>\d{1,2})\s*[/.\-]\s*(?P<month>\d{1,2})\s*[/.\-]\s*(?P<year>\d{4})"
+)
+_DATE_YEAR_FIRST_PATTERN = (
+    r"(?P<year>\d{4})\s*[/.\-]\s*(?P<month>\d{1,2})\s*[/.\-]\s*(?P<day>\d{1,2})"
+)
+
+# OCR.space đôi khi trả mojibake ở dạng ký tự cp1252 (›, ‹, ‘, ’...)
+# thay vì byte latin1. Quy đổi lại để repair về UTF-8.
+_CP1252_SPECIALS = {
+    "\u20ac": "\x80", "\u201a": "\x82", "\u0192": "\x83", "\u201e": "\x84",
+    "\u2026": "\x85", "\u2020": "\x86", "\u2021": "\x87", "\u02c6": "\x88",
+    "\u2030": "\x89", "\u0160": "\x8a", "\u2039": "\x8b", "\u0152": "\x8c",
+    "\u017d": "\x8e", "\u2018": "\x91", "\u2019": "\x92", "\u201c": "\x93",
+    "\u201d": "\x94", "\u2022": "\x95", "\u2013": "\x96", "\u2014": "\x97",
+    "\u02dc": "\x98", "\u2122": "\x99", "\u0161": "\x9a", "\u203a": "\x9b",
+    "\u0153": "\x9c", "\u017e": "\x9e", "\u0178": "\x9f",
+}
 
 
 class DriverLicenseService:
@@ -270,13 +298,7 @@ class DriverLicenseService:
                 r"(?:Ngày cấp|Date of issue)[:\s]*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{4})",
             ],
         )
-        expiry = self._first_match(
-            joined,
-            [
-                r"(?:CÃ³ giÃ¡ trá»‹ Ä‘áº¿n|Háº¡n Ä‘áº¿n|Expiry|Expires)[:\s]*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{4})",
-                r"(?:Ngày hết hạn|Ngày hết gạn|Expiration date|Expiry|Expires)[:\s]*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{4})",
-            ],
-        )
+        expiry = self._extract_expiry_date(joined)
         expiry_status = self._extract_expiry_status(joined, expiry)
         full_name = self._extract_name(raw_text)
 
@@ -291,14 +313,71 @@ class DriverLicenseService:
             rawText=raw_text,
         )
 
+    @staticmethod
+    def _repair_expiry_mojibake(value: str) -> str:
+        """Sửa mojibake kiểu OCR.space, kể cả ký tự cp1252 như '›' (U+203A)."""
+        text = value
+        for _ in range(3):
+            if not any(marker in text for marker in ("Ã", "Ä", "Â", "Æ")):
+                return text
+            try:
+                latin1_text = "".join(_CP1252_SPECIALS.get(char, char) for char in text)
+                repaired = latin1_text.encode("latin1").decode("utf-8")
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                return text
+            if repaired == text:
+                return text
+            text = repaired
+        return text
+
+    def _normalize_for_expiry_matching(self, value: str) -> str:
+        """Bỏ dấu nhãn nhưng giữ nguyên dấu phân cách ngày (/, -, .)."""
+        folded_lines: list[str] = []
+        for line in value.splitlines() or [value]:
+            repaired = self._repair_expiry_mojibake(line)
+            normalized = normalize_display_text(repaired) or ""
+            normalized = normalized.lower().replace("đ", "d")
+            decomposed = unicodedata.normalize("NFD", normalized)
+            folded = "".join(
+                char for char in decomposed if unicodedata.category(char) != "Mn"
+            )
+            if folded.strip():
+                folded_lines.append(folded.strip())
+        return re.sub(r"\s+", " ", " ".join(folded_lines)).strip()
+
+    def _extract_expiry_date(self, text: str) -> str | None:
+        folded = self._normalize_for_expiry_matching(text)
+        prefix = rf"{_EXPIRY_LABEL_PATTERN}\s*[:\-]?\s*(?:ngay\s*)?"
+        for date_pattern in (_DATE_DAY_FIRST_PATTERN, _DATE_YEAR_FIRST_PATTERN):
+            match = re.search(prefix + date_pattern, folded, flags=re.IGNORECASE)
+            if not match:
+                continue
+            parsed = self._parse_date_parts(
+                match.group("year"),
+                match.group("month"),
+                match.group("day"),
+            )
+            if parsed:
+                return parsed.strftime("%d/%m/%Y")
+        return None
+
+    @staticmethod
+    def _parse_date_parts(year: str, month: str, day: str) -> date | None:
+        try:
+            return date(int(year), int(month), int(day))
+        except ValueError:
+            return None
+
     def _extract_expiry_status(self, text: str, expiry: str | None = None) -> str | None:
-        compare = normalize_compare_text(text)
-        if (
-            "khong thoi han" in compare
-            or "khong thoi hn" in compare
-            or "khong thoi h n" in compare
-            or ("expires" in compare and "khong" in compare and ("thoi" in compare or "han" in compare))
-        ):
+        compare = self._normalize_for_expiry_matching(text)
+        unlimited_markers = (
+            "khong thoi han",
+            "khong co thoi han",
+            "vo thoi han",
+            "khong gioi han",
+            "unlimited",
+        )
+        if any(marker in compare for marker in unlimited_markers):
             return "Unlimited"
         if expiry:
             return "FixedDate"
