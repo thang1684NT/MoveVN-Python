@@ -36,6 +36,9 @@ class RentalEntities(NluModel):
     pickup_location: Text | None = None
     return_location: Text | None = None
     delivery_requested: bool | None = None
+    delivery_address: Text | None = None
+    return_delivery_address: Text | None = None
+    promo_code: Annotated[str, Field(min_length=1, max_length=50)] | None = None
     budget: Money | None = None
     min_price: Money | None = None
     max_price: Money | None = None

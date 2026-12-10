@@ -76,7 +76,7 @@ class ToolCall(AssistantModel):
 
 
 class RentalSlotUpdate(AssistantModel):
-    value: str | None = Field(max_length=40)
+    value: str | None = Field(max_length=500)
     evidence: str = Field(min_length=1, max_length=2000)
 
 
@@ -87,6 +87,9 @@ class RentalUpdate(AssistantModel):
     pickup_time: RentalSlotUpdate | None = None
     return_time: RentalSlotUpdate | None = None
     pickup_mode: RentalSlotUpdate | None = None
+    pickup_address: RentalSlotUpdate | None = None
+    return_address: RentalSlotUpdate | None = None
+    promo_code: RentalSlotUpdate | None = None
 
     @model_validator(mode="after")
     def normalized_slots(self):
@@ -102,8 +105,10 @@ class RentalUpdate(AssistantModel):
             elif name.endswith("_time"):
                 if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
                     raise ValueError("Rental time must be HH:mm")
-            elif value not in {"self_pickup", "delivery"}:
+            elif name == "pickup_mode" and value not in {"self_pickup", "delivery"}:
                 raise ValueError("Unsupported pickup mode")
+            elif name == "promo_code" and len(value) > 50:
+                raise ValueError("Promotion code is too long")
         return self
 
 
@@ -126,6 +131,8 @@ class Plan(AssistantModel):
                 # active workflow from trusted state without parsing the text again.
                 self.intent = "BOOKING_REQUEST"
                 self.tools = [ToolCall(name="vehicles.detail", arguments={"id": focus})]
+        if (info.context or {}).get("require_intent") and not self.intent:
+            raise ValueError("Active rental plan requires an explicit intent, including BOOKING_REQUEST when continuing without slot changes")
         if self.intent == "VEHICLE_SEARCH" and not any(tool.name == "vehicles.search" for tool in self.tools):
             raise ValueError("Vehicle search intent requires vehicles.search, not policy-only retrieval")
         if self.intent in {"BOOKING_REQUEST", "CREATE_BOOKING"} and not any(tool.name in {"vehicles.detail", "vehicles.search"} for tool in self.tools):

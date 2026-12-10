@@ -34,6 +34,17 @@ Use null for unknown fields; use [] for missing_required_information when browsi
 needs no more input. Leave unknown start_time/end_time null. Dates are YYYY-MM-DD,
 times HH:mm, prices integer VND. confidence is a number from 0 to 1.
 State/history must not be discarded when only one requirement changes.
+For a delivery request, extract delivery_address / return_delivery_address as full
+address text and delivery_requested=true. Extract promo_code when supplied. These
+are sparse, evidenced proposals; the customer selects coordinates through the address
+card. Never invent coordinates or fees. A short confirmation continues the existing
+booking; do not erase known dates, addresses or a promotion code.
+An unconfirmed rental proposal is NOT an existing booking. When no booking_id is
+known and the customer supplies/changes delivery details, dates or times for the
+selected trip, use intent=CREATE_BOOKING and action=CREATE_BOOKING. This only
+prepares a draft for review; it does not submit an order. Use the same action for
+continuing after location confirmation. Do not ask for a booking_id in this flow.
+UPDATE_BOOKING is only for a customer's explicit change to an already-created order.
 car_type is a stated body style (SUV, Sedan, Hatchback, MPV/Minivan, etc.), not
 the fixed vehicle domain Car. Do not infer a body style from a soft preference.
 For qualitative vehicle preferences (spacious, comfortable, economical, luggage
@@ -46,6 +57,8 @@ Missing information means absent necessary entities; ambiguous dates already kno
 do not belong in missing_required_information. Use needs_clarification instead.
 For 'my bookings' without an ID, route GET_BOOKING to the customer's booking list;
 do not require an ID for listing. A specific modification/cancellation does need one.
+For an existing booking's current status, payment or next step, use intent BOOKING_STATUS
+and action GET_BOOKING with the known booking_id. The real payment state is checked by tools.
 Do not claim this routing response executed any action or looked up any facts.
 Write clarification_question in replyLocale. For each explicit changed slot, provide
 slot_evidence[slot] with origin=user_provided and evidence_text copied exactly from

@@ -60,7 +60,8 @@ def test_pending_clock_is_exposed_without_requiring_the_model_to_reconstruct_the
     req = request("8h đi")
     req.state["bookingProgress"].update(returnDate="2026-12-07", pickupTime="08:00")
     context = AssistantService._history_context(req)
-    assert context["rentalContext"] == {"pendingField": "returnTime", "selectedVehicleId": 24}
+    assert context["rentalContext"]["pendingField"] == "returnTime"
+    assert context["rentalContext"]["selectedVehicleId"] == 24
 
 
 @pytest.mark.parametrize("field,value", [("pickupDate", "2026-02-30"), ("returnDate", "6/12"),
@@ -77,3 +78,39 @@ def test_prior_history_cannot_supply_evidence_for_a_new_slot_change():
     payload["rentalUpdate"]["pickupDate"]["evidence"] = "nhận xe ngày 6/12"
     with pytest.raises(ValidationError):
         Plan.model_validate(payload, context={"request": req})
+
+
+def test_delivery_address_and_promo_are_sparse_text_proposals_without_model_coordinates():
+    req = request("giao ở 72 Núi Thành, Hòa Cường, Đà Nẵng, dùng mã FAMILY10")
+    result = Plan.model_validate(plan(req, pickupAddress="72 Núi Thành, Hòa Cường, Đà Nẵng", pickupMode="delivery", promoCode="FAMILY10"), context={"request": req})
+    assert result.rental_update.pickup_address.value == "72 Núi Thành, Hòa Cường, Đà Nẵng"
+    assert result.rental_update.promo_code.value == "FAMILY10"
+    payload = plan(req, pickupLatitude="16.1")
+    with pytest.raises(ValidationError):
+        Plan.model_validate(payload, context={"request": req})
+
+
+def test_location_confirmation_is_known_after_a_policy_detour_but_addresses_stay_out_of_compacted_state():
+    req = request("đổi giờ trả thành 10h")
+    req.state["bookingProgress"].update(pickupAddress="72 Núi Thành", pickupLatitude=16.1, pickupLongitude=108.2)
+    context = AssistantService._history_context(req)
+    assert context["rentalContext"]["pickupLocationConfirmed"] is True
+    assert "pickupAddress" not in context["state"]["bookingProgress"]
+
+
+def test_continuing_a_confirmed_address_requires_a_real_plan_decision_without_rewriting_the_trip():
+    req = request("Tiếp tục đặt xe với địa chỉ vừa xác nhận")
+    req.state["bookingProgress"].update(pickupAddress="72 Núi Thành", pickupLatitude=16.1, pickupLongitude=108.2)
+    provider = AsyncMock()
+    provider.chat_completion_result.side_effect = [
+        ChatCompletionResult(json.dumps({"query": req.history[-1].content, "tools": [], "intent": None})),
+        ChatCompletionResult(json.dumps({"query": req.history[-1].content, "intent": "BOOKING_REQUEST",
+            "tools": [{"name": "vehicles.detail", "arguments": {"id": 24}}]})),
+    ]
+    service = AssistantService(provider=provider, runtime_config={"provider": "cerebras", "model": "gpt-oss-120b",
+        "apiKey": "test-only", "baseUrl": "https://cerebras.test/v1", "timeoutSeconds": 30})
+    result = asyncio.run(service.plan(req))
+    assert provider.chat_completion_result.await_count == 2
+    assert result.intent == "BOOKING_REQUEST" and result.tools[0].arguments == {"id": 24}
+    assert result.rental_update is None
+    assert req.state["bookingProgress"]["pickupLatitude"] == 16.1
