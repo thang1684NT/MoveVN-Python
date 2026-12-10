@@ -2,6 +2,83 @@
 
 Internal FastAPI service for OCR, image quality, and face matching.
 
+## Deploy Azure App Service
+
+Push vào `main` hoặc chạy thủ công workflow **Deploy Python to Azure** để build
+Docker image, push lên GHCR và deploy vào App Service `movevnpython`.
+Image có hai tag: `latest` và SHA commit; Azure chạy tag SHA của lần deploy.
+Workflow kết thúc bằng việc đợi `GET /health` trả `status: ok`.
+
+### Thiết lập một lần trước khi push workflow
+
+1. Repo GitHub `thang1684NT/MoveVN-Python` > **Settings > Secrets and variables >
+   Actions**: giữ ba secret OIDC mà Azure Deployment Center đã tạo:
+   - `AZUREAPPSERVICE_CLIENTID_DBFC969E18994F449D8F18E28103C7B4`
+   - `AZUREAPPSERVICE_TENANTID_9E653E64CED94425B1F00B9A3E584561`
+   - `AZUREAPPSERVICE_SUBSCRIPTIONID_6E6CE86BFC25473C8DD9768326261A72`
+
+   `GITHUB_TOKEN` có sẵn trong Actions để push GHCR. Workflow đăng nhập Azure
+   bằng OIDC; federation cần cho phép repo này deploy từ nhánh `main`.
+2. Chuẩn bị quyền **Azure pull image từ GHCR**. Package mới trên GHCR mặc định
+   là private. Tạo GitHub PAT classic với scope `read:packages`, thuộc tài khoản
+   có quyền đọc package. Lưu token trong cấu hình registry của Azure, không
+   đưa token vào source hoặc workflow. Token này riêng với `GITHUB_TOKEN`
+   chỉ tồn tại trong mỗi lần chạy Actions.
+3. App hiện là **Code / Python 3.12**. Chuyển app hiện có sang **custom container
+   (classic Docker)** để dùng cùng kiểu deploy với backend. Trong Azure Cloud
+   Shell, chọn **Bash**, chạy:
+
+   ```bash
+   az webapp config container set \
+     --resource-group movevn \
+     --name movevnpython \
+     --container-image-name ghcr.io/thang1684nt/movevn-python:latest \
+     --container-registry-url https://ghcr.io
+   ```
+
+   Trong **Deployment Center > Settings**, kiểm tra registry `https://ghcr.io`,
+   image `thang1684nt/movevn-python`, tag `latest`; điền GitHub username và PAT
+   `read:packages` vào thông tin xác thực registry. Giữ workflow trong repo khi
+   thay cấu hình container, tránh tạo thêm workflow deploy Code. Nếu chưa có
+   image lần đầu, app chỉ khởi động được sau khi workflow push image lên GHCR.
+4. Trong **Settings > Environment variables > App settings**, đặt các biến
+   dưới đây rồi Apply. Giữ **Always On = On** và để trống Startup Command để
+   container dùng `CMD` trong Dockerfile.
+
+   | Biến | Giá trị |
+   | --- | --- |
+   | `WEBSITES_PORT` | `8000` |
+   | `WEBSITES_CONTAINER_START_TIME_LIMIT` | `1800` |
+   | `INTERNAL_API_KEY` | Cùng giá trị `AI_VERIFICATION_API_KEY` của backend |
+   | `AI_RUNTIME_CONFIG_BASE_URL` | URL HTTPS backend .NET, không thêm `/api` |
+   | `AI_RUNTIME_CONFIG_API_KEY` | Khóa gọi runtime-config backend; thường cùng khóa nội bộ |
+   | `AI_SEARCH_DB_CONNECTION` | Chuỗi PostgreSQL cho AI search đang dùng trên Render |
+
+   Chuyển các biến OCR/provider/embedding đang dùng trên Render sang app này.
+   Xóa `SCM_DO_BUILD_DURING_DEPLOYMENT` và `ENABLE_ORYX_BUILD` nếu có vì dependency
+   đã được cài trong image. `WEBSITES_PORT` áp dụng cho classic Docker; sidecar
+   dùng target port `8000` và cần luồng deploy tương ứng.
+
+### Phát hành và kết nối backend
+
+1. Commit và push vào `main`. GitHub > **Actions > Deploy Python to Azure** sẽ
+   build/push `ghcr.io/thang1684nt/movevn-python` và deploy tag SHA. Workflow giữ
+   tên file `main_movevnpython.yml` để thay workflow Code do Portal tạo.
+2. Kiểm tra bước health và mở `https://<default-domain-của-app>/health`. Lấy
+   **Default domain** từ Azure Overview, vì hostname có thể có hậu tố ngẫu nhiên.
+3. Trên app backend .NET, cập nhật các URL gọi Python sang URL HTTPS mới:
+   `AI_VERIFICATION_BASE_URL`, `AI_SEARCH_BASE_URL`, `PYTHON_API_BASE_URL`, và
+   `Assistant__BaseUrl` nếu đang được cấu hình. Đặt `AI_VERIFICATION_API_KEY`
+   và `AI_SEARCH_API_KEY` bằng `INTERNAL_API_KEY` của Python; kiểm tra thêm
+   `Assistant__ApiKey` nếu backend có khóa assistant riêng.
+4. Thử OCR, AI search và chatbot qua backend. `/health` xác nhận Python phản
+   hồi HTTP; kiểm tra chức năng mới xác nhận DB, model OCR và provider AI.
+5. Các lần sau chỉ cần push/merge `main`. Khi cần rollback, chọn tag SHA của
+   bản đã chạy ổn trong Deployment Center.
+
+Tham khảo: [Azure container GitHub Actions](https://learn.microsoft.com/en-us/azure/app-service/deploy-container-github-action)
+và [cấu hình custom container](https://learn.microsoft.com/en-us/azure/app-service/configure-custom-container).
+
 ## APIs
 
 ```text
