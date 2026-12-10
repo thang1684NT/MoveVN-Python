@@ -377,10 +377,10 @@ class DriverLicenseService:
             "khong gioi han",
             "unlimited",
         )
-        if any(marker in compare for marker in unlimited_markers):
-            return "Unlimited"
         if expiry:
             return "FixedDate"
+        if any(marker in compare for marker in unlimited_markers):
+            return "Unlimited"
         return None
 
     def _extract_license_class(self, text: str) -> str | None:
