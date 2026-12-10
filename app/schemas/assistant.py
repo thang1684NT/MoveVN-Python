@@ -26,6 +26,7 @@ class PlanRequest(AssistantModel):
     history: list[HistoryItem] = Field(min_length=1, max_length=21)
     state: dict[str, Any] | None = None
     reply_locale: Literal["vi", "en"] = "vi"
+    current_utc: str | None = Field(default=None, max_length=64)
 
 
 class ToolCall(AssistantModel):
@@ -74,20 +75,68 @@ class ToolCall(AssistantModel):
         return self
 
 
+class RentalSlotUpdate(AssistantModel):
+    value: str | None = Field(max_length=40)
+    evidence: str = Field(min_length=1, max_length=2000)
+
+
+class RentalUpdate(AssistantModel):
+    # Sparse: omission retains a slot; an evidenced null explicitly clears it.
+    pickup_date: RentalSlotUpdate | None = None
+    return_date: RentalSlotUpdate | None = None
+    pickup_time: RentalSlotUpdate | None = None
+    return_time: RentalSlotUpdate | None = None
+    pickup_mode: RentalSlotUpdate | None = None
+
+    @model_validator(mode="after")
+    def normalized_slots(self):
+        for name in self.model_fields_set:
+            slot = getattr(self, name)
+            if slot is None or slot.value is None:
+                continue
+            value = slot.value
+            if name.endswith("_date"):
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                    raise ValueError("Rental date must be YYYY-MM-DD")
+                datetime.strptime(value, "%Y-%m-%d")
+            elif name.endswith("_time"):
+                if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+                    raise ValueError("Rental time must be HH:mm")
+            elif value not in {"self_pickup", "delivery"}:
+                raise ValueError("Unsupported pickup mode")
+        return self
+
+
 class Plan(AssistantModel):
     query: str = Field(min_length=1, max_length=2000)
     tools: list[ToolCall] = Field(max_length=3)
     policy_query: str | None = Field(default=None, min_length=1, max_length=2000)
     intent: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
+    rental_update: RentalUpdate | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def search_intent_has_catalog_lookup(self, info: ValidationInfo):
+        request = (info.context or {}).get("request")
+        if request is not None and self.rental_update and not self.tools and not self.policy_query and self.intent in (None, "CLARIFICATION"):
+            state = request.state or {}
+            focus = (state.get("selectedVehicle") or {}).get("id") or state.get("focusVehicleId")
+            changed = any(getattr(self.rental_update, name) is not None for name in self.rental_update.model_fields_set)
+            if changed and state.get("bookingProgress") and isinstance(focus, int) and not isinstance(focus, bool) and focus > 0:
+                # The model already understood the supplied slot. Continue the
+                # active workflow from trusted state without parsing the text again.
+                self.intent = "BOOKING_REQUEST"
+                self.tools = [ToolCall(name="vehicles.detail", arguments={"id": focus})]
         if self.intent == "VEHICLE_SEARCH" and not any(tool.name == "vehicles.search" for tool in self.tools):
             raise ValueError("Vehicle search intent requires vehicles.search, not policy-only retrieval")
         if self.intent in {"BOOKING_REQUEST", "CREATE_BOOKING"} and not any(tool.name in {"vehicles.detail", "vehicles.search"} for tool in self.tools):
             raise ValueError("Booking request requires a selected vehicle lookup or catalog search; use CLARIFICATION when no vehicle can be selected")
-        request = (info.context or {}).get("request")
         if request is not None:
+            if self.rental_update:
+                latest = request.history[-1].content
+                for name in self.rental_update.model_fields_set:
+                    slot = getattr(self.rental_update, name)
+                    if slot is not None and slot.evidence not in latest:
+                        raise ValueError("Rental slot evidence must quote the latest customer message")
             filters = (request.state or {}).get("activeFilters") or {}
             for field, target in {"fuelType": "fuel_type", "transmission": "transmission", "bodyType": "body_type"}.items():
                 explicit = category_mentions(request.history[-1].content, target)

@@ -25,6 +25,8 @@ is browsing with context_updates.car_name="[vehicle name]". Leaving the name onl
 in search_query loses the next turn's constraint.
 For CAR_INFORMATION, use GET_CAR_DETAILS with the trusted focus/shown car ID;
 knowledge search cannot establish a car's transmission or other specifications.
+With a selected car, 'Xe này cần bằng gì?' asks for that car's configured required
+licence: GET_CAR_DETAILS, not SEARCH_POLICY. General rental-document questions use policy.
 Include customer_name/phone_number only when the customer actually supplies them.
 Never put system facts into entities. car_id may only come from state, focus_car_id
 or shown_cars. A named car with no known ID is a search, not an invented reference.

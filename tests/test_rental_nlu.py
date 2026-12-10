@@ -35,6 +35,15 @@ def service(payload):
     return RentalNluService(assistant), provider
 
 
+@pytest.mark.parametrize("intent", ["GET_REQUIRED_LICENSE", "VEHICLE_LICENSE"])
+def test_selected_vehicle_licence_intent_uses_catalog_detail_instead_of_general_policy(intent):
+    req = request("Xe này cần bằng gì?", state={"car_id": 24}, focus_car_id=24)
+    result = Understanding.model_validate(output(req, intent=intent, action="SEARCH_POLICY", search_query="bằng lái"), context={"request": req})
+    assert result.action == "GET_CAR_DETAILS"
+    assert result.entities.car_id == 24
+    assert result.context_updates == {}
+
+
 def test_sparse_patch_preserves_dates_filters_and_serializes_exact_snake_case_contract():
     req = request(state={"start_date": "2026-10-06", "end_date": "2026-10-08", "seat_count": 5, "transmission": "automatic"})
     nlu, provider = service(output(req, {"seat_count": 7}))

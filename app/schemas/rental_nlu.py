@@ -123,6 +123,10 @@ class Understanding(NluModel):
                 raise ValueError("Clarification requires a short question")
         elif self.clarification_question is not None or self.action == "ASK_CLARIFICATION":
             raise ValueError("Inconsistent clarification")
+        if self.intent in {"GET_REQUIRED_LICENSE", "VEHICLE_LICENSE"} and self.entities.car_id is not None and not self.needs_clarification:
+            # Normalize a semantic intent/action mismatch. A selected vehicle's
+            # configured licence comes from detail; this does not answer eligibility.
+            self.action = "GET_CAR_DETAILS"
         if self.action in {"SEARCH_POLICY", "SEARCH_KNOWLEDGE"} and not (self.search_query or "").strip():
             raise ValueError("Knowledge lookup requires a semantic query")
         if self.intent == "CAR_INFORMATION" and not self.needs_clarification and self.action in {"SEARCH_POLICY", "SEARCH_KNOWLEDGE"}:
