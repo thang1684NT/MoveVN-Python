@@ -1,5 +1,14 @@
 """Shared interpretation rules for NLU, read-only planning and tool execution."""
 
+VEHICLE_DISCOVERY_SEMANTICS = """
+Renting or finding a vehicle for city driving, easy parking or family trips requests
+catalog search.
+'tôi muốn thuê xe đi trong đô thị nhỏ' and 'tôi muốn tìm xe đi trong đô thị nhỏ'
+have the same discovery intent. Keep the use case in the semantic query.
+Only explicit questions about booking steps request a guide. Mixed search/policy
+needs both lookups.
+"""
+
 RENTAL_SEMANTICS = """
 MoveVN supports SELF-DRIVE CARS AND MOTORBIKES from the catalog; it does not provide drivers.
 Help for vehicle owners is also in scope: owner registration, vehicle listing,
@@ -21,6 +30,7 @@ state.bookingProgress is an editable trip proposal, separate from an existing bo
 Keep it across unrelated policy/specification questions and changes of selected vehicle;
 changing vehicles always requires a fresh live availability check and price quote.
 
+""" + VEHICLE_DISCOVERY_SEMANTICS + """
 Spacious/comfortable/economical/family/luggage/easy parking/quiet/style preferences
 are CATALOG SEARCH, including 'toi muon xe rong rai' after results. Search again
 using semantic preferences; preserve explicit filters. Never invent exact seats,

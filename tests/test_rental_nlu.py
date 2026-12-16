@@ -13,6 +13,7 @@ from app.schemas.rental_nlu import RentalEntities, Understanding, UnderstandingP
 from app.services.ai_provider_service import ChatCompletionResult
 from app.services.assistant_service import AssistantError, AssistantService
 from app.services.rental_nlu_service import RentalNluService
+from app.services.rental_semantics import VEHICLE_DISCOVERY_SEMANTICS
 
 
 def request(message="7 chỗ thì sao", **patch):
@@ -33,6 +34,29 @@ def service(payload):
     provider.chat_completion_result.return_value = ChatCompletionResult(json.dumps(payload))
     assistant = AssistantService(provider=provider, runtime_config={"provider": "groq", "model": "test", "apiKey": "secret-test"})
     return RentalNluService(assistant), provider
+
+
+@pytest.mark.parametrize("question", [
+    "tôi muốn thuê xe đi trong đô thị nhỏ",
+    "tôi muốn tìm xe đi trong đô thị nhỏ",
+    "I want to rent a compact car for city driving",
+])
+def test_use_case_discovery_keeps_semantic_preference_without_invented_vehicle_specs(question):
+    req = request(question, state={"start_date": "2026-12-21", "end_date": "2026-12-23",
+                                   "transmission": "automatic"})
+    nlu, provider = service(output(req, {"special_request": question}, search_query=question))
+    result = asyncio.run(nlu.understand(req))
+    provider.chat_completion_result.assert_awaited_once()
+    messages = provider.chat_completion_result.call_args.kwargs["messages"]
+    assert VEHICLE_DISCOVERY_SEMANTICS in messages[0]["content"]
+    assert result.action == "SEARCH_CARS" and result.search_query == question
+    assert result.context_updates == {"special_request": question}
+    assert result.entities.start_date == req.state.start_date
+    assert result.entities.end_date == req.state.end_date
+    assert result.entities.transmission == req.state.transmission
+    assert result.entities.seat_count is None and result.entities.fuel_type is None
+    assert result.entities.car_type is None and result.entities.car_name is None
+    assert not result.needs_clarification and not result.missing_required_information
 
 
 @pytest.mark.parametrize("intent", ["GET_REQUIRED_LICENSE", "VEHICLE_LICENSE"])

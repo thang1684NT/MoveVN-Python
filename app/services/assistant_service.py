@@ -272,10 +272,9 @@ class AssistantService:
                         raise AssistantError("AI_INVALID_RESPONSE") from exc
                     can_repair = False
                     pending_feedback = feedback
-                    # Use the last call to repair with a configured backup when
-                    # possible. Rotating a credential alone cannot fix a schema.
-                    if has_backup and remaining == 1:
-                        raise AssistantError("AI_INVALID_RESPONSE") from exc
+                    # Repair a valid transport response on the same configured model.
+                    # Switching provider consumes the last call without improving
+                    # the supplied evidence or the requested schema.
 
         stage = {Plan: "plan", Completion: "complete", Verification: "verify"}.get(result_type, "understand")
         with trace_scope(stage=stage, reason=reason):
@@ -540,7 +539,9 @@ class AssistantService:
         if request.state is not None:
             context["state"] = model_state(request.state)
             if progress := request.state.get("bookingProgress"):
-                pending = next((field for field in ("pickupDate", "returnDate", "pickupTime", "returnTime") if not progress.get(field)), None)
+                pending = next((field for field in ("pickupDate", "returnDate", "pickupTime", "returnTime", "pickupMode") if not progress.get(field)), None)
+                if pending is None and progress.get("pickupMode") == "delivery" and not progress.get("pickupAddress"):
+                    pending = "pickupAddress"
                 context["rentalContext"] = {"pendingField": pending, "selectedVehicleId":
                     (request.state.get("selectedVehicle") or {}).get("id") or request.state.get("focusVehicleId")}
                 context["rentalContext"].update(hasPickupAddress=bool(progress.get("pickupAddress")),

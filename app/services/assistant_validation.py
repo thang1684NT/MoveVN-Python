@@ -36,8 +36,14 @@ def validation_feedback(exc, *, plan=False):
             issues.append({"type": error["type"], "loc": location})
             message = str((error.get("ctx") or {}).get("error", ""))
             hint = next((text for prefix, text in _FEEDBACK.items() if message.startswith(prefix)), None)
+            if plan and hint:
+                # The code comes only from the static hints above, never a
+                # validator message suffix containing customer/model content.
+                issues[-1]["reason"] = hint.split(":", 1)[0]
             if plan and error["type"] == "extra_forbidden" and location[:1] in (["rentalUpdate"], ["rental_update"]):
                 hint = "Use rentalUpdate only for changed trip slots. Search unseen vehicle names with vehicles.search and keyword."
+            if plan and location[:1] in (["rentalUpdate"], ["rental_update"]) and location[-1:] == ["evidence"]:
+                hint = "Each changed rental slot needs a nonempty exact substring of the latest user message as evidence. Omit unchanged slot objects entirely."
             if hint and hint not in hints:
                 hints.append(hint)
     if not issues:

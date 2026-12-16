@@ -123,12 +123,12 @@ def events(caplog, key):
 
 
 @pytest.mark.parametrize("backup", [False, True])
-def test_last_call_repairs_with_real_backup_or_same_model_and_sanitized_feedback(monkeypatch, caplog, backup):
+def test_last_call_repairs_on_primary_with_sanitized_feedback(monkeypatch, caplog, backup):
     with caplog.at_level("INFO"):
         response, calls = run_http_plan(monkeypatch, [INVALID, SEARCH], limit=2, backup=backup)
     assert response.status_code == 200 and response.json()["intent"] == "VEHICLE_SEARCH"
     assert calls[0][0] == "primary.test"
-    assert calls[1][0] == ("backup.test" if backup else "primary.test")
+    assert calls[1][0] == "primary.test"
     assert calls[0][1] == calls[1][1][:2]
     feedback = calls[1][1][-1]["content"]
     assert "extra_forbidden at rentalUpdate.*" in feedback and "keyword" in feedback

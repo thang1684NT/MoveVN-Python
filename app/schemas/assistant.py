@@ -95,6 +95,19 @@ class RentalUpdate(AssistantModel):
     return_address: RentalSlotUpdate | None = None
     promo_code: RentalSlotUpdate | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def omit_empty_placeholders(cls, value):
+        if not isinstance(value, dict):
+            return value
+        # Null without evidence cannot authorize a clear. Some JSON models emit
+        # these optional placeholders alongside real, evidenced changes.
+        names = {name for field, details in cls.model_fields.items() for name in (field, details.alias)}
+        return {name: slot for name, slot in value.items() if not (name in names
+            and isinstance(slot, dict) and set(slot) <= {"value", "evidence"}
+            and "value" in slot and slot["value"] is None
+            and isinstance(slot.get("evidence", ""), str) and not slot.get("evidence", "").strip())}
+
     @model_validator(mode="after")
     def normalized_slots(self):
         for name in self.model_fields_set:
@@ -123,14 +136,26 @@ class Plan(AssistantModel):
     intent: str | None = Field(default=None, max_length=40, exclude_if=lambda value: value is None)
     rental_update: RentalUpdate | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    @model_validator(mode="before")
+    @classmethod
+    def omitted_lookup_for_rental_patch(cls, value):
+        if (isinstance(value, dict) and "tools" not in value
+                and (value.get("rentalUpdate") or value.get("rental_update"))
+                and not (value.get("policyQuery") or value.get("policy_query"))
+                and value.get("intent") in (None, "CLARIFICATION", "BOOKING_REQUEST", "CREATE_BOOKING")):
+            # Only the validated slot patch below may derive a read-only lookup
+            # from trusted selection. A missing tools field alone remains invalid.
+            return {**value, "tools": []}
+        return value
+
     @model_validator(mode="after")
     def search_intent_has_catalog_lookup(self, info: ValidationInfo):
         request = (info.context or {}).get("request")
-        if request is not None and self.rental_update and not self.tools and not self.policy_query and self.intent in (None, "CLARIFICATION"):
+        if request is not None and self.rental_update and not self.tools and not self.policy_query and self.intent in (None, "CLARIFICATION", "BOOKING_REQUEST", "CREATE_BOOKING"):
             state = request.state or {}
             focus = (state.get("selectedVehicle") or {}).get("id") or state.get("focusVehicleId")
             changed = any(getattr(self.rental_update, name) is not None for name in self.rental_update.model_fields_set)
-            if changed and state.get("bookingProgress") and isinstance(focus, int) and not isinstance(focus, bool) and focus > 0:
+            if changed and not state.get("vehicleSelectionCleared") and isinstance(focus, int) and not isinstance(focus, bool) and focus > 0:
                 # The model already understood the supplied slot. Continue the
                 # active workflow from trusted state without parsing the text again.
                 self.intent = "BOOKING_REQUEST"

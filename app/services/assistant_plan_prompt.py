@@ -1,5 +1,6 @@
 """Shared routing instructions for normal and in-progress rental turns."""
 from app.schemas.assistant import SEARCH_ARGUMENTS
+from app.services.rental_semantics import VEHICLE_DISCOVERY_SEMANTICS
 
 
 PLAN_PROMPT = """Plan MoveVN self-drive car and motorbike requests in Vietnamese or English.
@@ -11,6 +12,7 @@ focusVehicleId resolves 'this car' unless vehicleSelectionCleared. Ambiguous ref
 or correction needs CLARIFICATION. Preserve other confirmed constraints.
 
 VEHICLE_SEARCH uses vehicles.search. Allowed optional arguments are """ + ", ".join(SEARCH_ARGUMENTS) + """.
+""" + VEHICLE_DISCOVERY_SEMANTICS + """
 Copy requested catalog names verbatim into keyword. Search unseen names before
 selection. Never reuse a previous vehicle ID for a different model. Soft preferences
 (power, comfort, economy) stay in query with relevant searchQuery context. Never infer
@@ -40,17 +42,20 @@ Use CURRENT_DATE, Vietnam UTC+7, Vietnamese day/month and next reasonable year. 
 ambiguous dates. Normalize YYYY-MM-DD and HH:mm separately ('8 giờ 7/12' is 08:00 on
 7 December). Keep confirmed times across date edits. Never invent a clock or duration.
 Use self_pickup/delivery. Addresses are text. Never propose coordinates or fees.
+Choosing delivery or supplying an address edits the trip. Policy lookup is for
+questions about delivery terms. Vehicle-specific licence class comes from detail.
+Omit unused slot objects entirely, including null/empty evidence placeholders.
 """
 
 BOOKING_PLAN_PROMPT = PLAN_PROMPT + """
-An open bookingProgress is a draft. Short answers supply rentalContext.pendingField.
-'8h đi' for returnTime means 08:00. Continuing after address confirmation uses
-BOOKING_REQUEST + vehicles.detail with the selected ID even if no slots changed.
-Independent questions and browsing alternatives preserve the draft and selection.
-When switching to an unseen model use VEHICLE_SEARCH + vehicles.search with only
-the new model in keyword. Never put vehicle fields in rentalUpdate. Omit unchanged
-slots. Example for 'đổi sang VF3' when unseen:
-{"query":"VF3","intent":"VEHICLE_SEARCH","tools":[{"name":"vehicles.search","arguments":{"keyword":"VF3"}}]}.
-For explicit selection of one known alternative use its trusted ID. A different
-vehicle requires a fresh availability and price check by the host.
+bookingProgress is a draft. Short replies supply rentalContext.pendingField.
+After dates/times collect pickupMode then pickupAddress for delivery.
+'Tôi muốn giao xe' sets pickupMode=delivery. A street address fills pickupAddress
+with original text as evidence. A combined delivery/address supplies both slots.
+'8h đi' for returnTime means 08:00. After address confirmation use BOOKING_REQUEST
++ vehicles.detail with selected ID even if no slots changed.
+Unrelated questions and browsing preserve the draft and selection. An unseen
+replacement model uses VEHICLE_SEARCH + vehicles.search with only its new keyword.
+Known selection uses its trusted ID. Omit unchanged slots and vehicle fields from
+rentalUpdate. Changed vehicle needs fresh availability and price from the host.
 """
