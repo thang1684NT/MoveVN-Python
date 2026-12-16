@@ -62,4 +62,7 @@ def test_invalid_schema_retries_once_with_same_evidence():
     result = asyncio.run(service.complete(CompletionRequest(history=[{"role": "user", "content": "Hello"}], sources=[], toolResults=[])))
     assert result.content == "Hello"
     assert provider.chat_completion_result.await_count == 2
-    assert provider.chat_completion_result.call_args_list[0].kwargs["messages"][:2] == provider.chat_completion_result.call_args_list[1].kwargs["messages"][:2]
+    first, retry = [call.kwargs["messages"] for call in provider.chat_completion_result.call_args_list]
+    assert first[1:] == retry[1:]  # Same evidence, with targeted feedback in the system prompt.
+    assert "repair the previous JSON response" in retry[0]["content"]
+    assert "repair the previous JSON response" not in first[0]["content"]

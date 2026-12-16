@@ -1,4 +1,12 @@
 """Remove display metadata from model prompts without changing validation rules."""
+from functools import lru_cache
+import json
+
+
+@lru_cache(maxsize=8)
+def response_schema_text(result_type):
+    """Only immutable application schemas are shared, never runtime settings or dialogue."""
+    return json.dumps(prompt_schema(result_type.model_json_schema()), ensure_ascii=False, separators=(",", ":"))
 
 
 def prompt_schema(schema):

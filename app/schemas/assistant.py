@@ -29,6 +29,10 @@ class PlanRequest(AssistantModel):
     current_utc: str | None = Field(default=None, max_length=64)
 
 
+SEARCH_ARGUMENTS = ("keyword", "type", "province", "district", "priceFrom", "priceTo", "dailyPriceTo",
+                    "startDate", "endDate", "page", "seatCount", "transmission", "fuelType", "bodyType", "sortBy")
+
+
 class ToolCall(AssistantModel):
     name: Literal["vehicles.search", "vehicles.detail", "vehicles.reviews", "promotions.list", "bookings.mine", "bookings.detail", "bookings.cancellationQuote"]
     arguments: dict[str, Any]
@@ -36,7 +40,7 @@ class ToolCall(AssistantModel):
     @model_validator(mode="after")
     def allowed_arguments(self):
         allowed = {
-            "vehicles.search": {"keyword", "type", "province", "district", "priceFrom", "priceTo", "dailyPriceTo", "startDate", "endDate", "page", "seatCount", "transmission", "fuelType", "bodyType", "sortBy"},
+            "vehicles.search": SEARCH_ARGUMENTS,
             "bookings.mine": {"page"},
             "promotions.list": set(),
         }.get(self.name, {"id"})
@@ -132,7 +136,13 @@ class Plan(AssistantModel):
                 self.intent = "BOOKING_REQUEST"
                 self.tools = [ToolCall(name="vehicles.detail", arguments={"id": focus})]
         if (info.context or {}).get("require_intent") and not self.intent:
-            raise ValueError("Active rental plan requires an explicit intent, including BOOKING_REQUEST when continuing without slot changes")
+            # A single read-only catalog lookup is unambiguous even when a draft
+            # is open. Never infer booking intent or silently apply rental edits.
+            if (len(self.tools) == 1 and self.tools[0].name == "vehicles.search"
+                    and not self.policy_query and self.rental_update is None):
+                self.intent = "VEHICLE_SEARCH"
+            else:
+                raise ValueError("Active rental plan requires an explicit intent, including BOOKING_REQUEST when continuing without slot changes")
         if self.intent == "VEHICLE_SEARCH" and not any(tool.name == "vehicles.search" for tool in self.tools):
             raise ValueError("Vehicle search intent requires vehicles.search, not policy-only retrieval")
         if self.intent in {"BOOKING_REQUEST", "CREATE_BOOKING"} and not any(tool.name in {"vehicles.detail", "vehicles.search"} for tool in self.tools):
