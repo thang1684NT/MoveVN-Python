@@ -44,10 +44,18 @@ def reserve_calls(count):
         _call_reserve.reset(token)
 
 
+def remaining_chat_calls() -> int | None:
+    """Available physical calls, excluding any reserved for later verification."""
+    budget = _call_budget.get()
+    if budget is None:
+        return None
+    return max(0, budget["limit"] - budget["used"] - _call_reserve.get())
+
+
 def before_chat_request():
     budget = _call_budget.get()
     if budget is not None:
-        if budget["used"] >= budget["limit"] - _call_reserve.get():
+        if remaining_chat_calls() == 0:
             from app.services.ai_task_executor import AssistantError
             raise AssistantError("AI_CALL_BUDGET_EXCEEDED")
         budget["used"] += 1

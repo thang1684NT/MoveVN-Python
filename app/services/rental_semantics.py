@@ -1,5 +1,14 @@
 """Shared interpretation rules for NLU, read-only planning and tool execution."""
 
+VEHICLE_DISCOVERY_SEMANTICS = """
+Renting or finding a vehicle for city driving, easy parking or family trips requests
+catalog search.
+'tôi muốn thuê xe đi trong đô thị nhỏ' and 'tôi muốn tìm xe đi trong đô thị nhỏ'
+have the same discovery intent. Keep the use case in the semantic query.
+Only explicit questions about booking steps request a guide. Mixed search/policy
+needs both lookups.
+"""
+
 RENTAL_SEMANTICS = """
 MoveVN supports SELF-DRIVE CARS AND MOTORBIKES from the catalog; it does not provide drivers.
 Help for vehicle owners is also in scope: owner registration, vehicle listing,
@@ -17,7 +26,11 @@ are not positive filters. 'không điện nữa, xăng đi' replaces Electric by
 'xăng hoặc hybrid' allows either, not both simultaneously. 'bỏ giới hạn giá' clears
 only budget; 'xe khác' keeps constraints; 'bắt đầu lại' resets search preferences,
 never bookings. Ambiguous 'bỏ cái đó' needs one clarification, not a reset.
+state.bookingProgress is an editable trip proposal, separate from an existing booking.
+Keep it across unrelated policy/specification questions and changes of selected vehicle;
+changing vehicles always requires a fresh live availability check and price quote.
 
+""" + VEHICLE_DISCOVERY_SEMANTICS + """
 Spacious/comfortable/economical/family/luggage/easy parking/quiet/style preferences
 are CATALOG SEARCH, including 'toi muon xe rong rai' after results. Search again
 using semantic preferences; preserve explicit filters. Never invent exact seats,
@@ -41,6 +54,10 @@ AM/PM and explicit times regardless of customer location. For ambiguous numeric
 English 03/04, ask which order; weekend/next week without exact dates needs
 clarification. 'mai'=tomorrow, 'ngày kia'=two days later. Yearless dates use the
 next reasonable occurrence, considering known rental dates before CURRENT_DATE.
+Dates and clock times are separate slots: '8 giờ 7/12' is 08:00 on 7 December,
+not 08:07. Interpret minutes only when actually supplied (8h30, 8:30, 8 giờ 30 phút).
+An explicit relative day is customer-provided after resolving CURRENT_DATE, not
+an assumed default. Preserve an explicit known time when only its date changes.
 '6-8/10', '6 tới 8 tháng 10', '6/10 đến 8/10' are one range; 'từ 6 tới 8' may reuse
 a known month/year, otherwise ask. Reject impossible dates. Bare date ranges
 continue the active rental request. An explicit duration may derive return from
@@ -48,6 +65,9 @@ a known start. Never invent duration, return date or a critical booking time;
 'mai còn xe ko' supplies pickup only. Browse named cars without demanding dates;
 availability, trip quote and booking require a complete period. Never re-ask known
 slots; ask only ONE necessary clarification in the reply language.
+For a short reply to a pending rental question, map its meaning to the missing slot.
+With start_date/end_date/start_time known and end_time missing, '8h đi' or '8 am'
+supplies end_time=08:00; it is not a new search or an unknown date. Keep all other slots.
 
 Prices are integer VND: 700k=700000, 1tr/1 củ=1000000, 1tr2=1200000. Distinguish
 daily from trip budget; never silently multiply into an authoritative rental price.

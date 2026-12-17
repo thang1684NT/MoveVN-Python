@@ -4,7 +4,7 @@ import copy
 import hashlib
 import json
 import logging
-from app.services.assistant_usage import trace_scope, trace_fields
+from app.services.assistant_usage import remaining_chat_calls, trace_scope, trace_fields
 import math
 import time
 from collections import OrderedDict
@@ -145,7 +145,7 @@ def ordered_configs(runtime):
 
 
 async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failure=False, budget_seconds=22,
-                          minimum_attempt_seconds=0, attempt_timeout_seconds=None):
+                          minimum_attempt_seconds=0, attempt_timeout_seconds=None, schema_fallback=False):
     configs = ordered_configs(runtime)
     cooldowns = _cooldowns()
     attempts = []
@@ -166,6 +166,11 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
     rejected_configs = set()
     rate_limited = set()
     attempted = 0
+
+    def eligible(candidate_index, candidate):
+        identity = _rate_limit_identity(candidate)
+        return candidate_index not in rejected_configs and identity not in rate_limited and identity not in cooldowns
+
     for attempt, (index, config) in enumerate(attempts, 1):
         # A rejected payload/model does not become valid by changing credentials.
         # Keep the configured provider/model fallback, without retrying its sibling keys.
@@ -176,6 +181,8 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
             last_error = AssistantError("AI_RATE_LIMITED", retry_after_seconds=max(0, cooldowns[identity] - time.monotonic()))
             quota_error = last_error
             continue
+        if task_code == "vehicle_chatbot" and remaining_chat_calls() == 0:
+            raise AssistantError("AI_CALL_BUDGET_EXCEEDED")
         attempted += 1
         started = time.monotonic()
         error = None
@@ -192,8 +199,7 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
                 # The caller's overall deadline and a shorter Admin timeout still apply.
                 timeout = min(float(config.get("timeoutSeconds") or 30), remaining, attempt_timeout_seconds)
             else:
-                available = sum(candidate_index not in rejected_configs and _rate_limit_identity(candidate) not in rate_limited
-                                and _rate_limit_identity(candidate) not in cooldowns for candidate_index, candidate in attempts[attempt - 1:])
+                available = sum(eligible(i, candidate) for i, candidate in attempts[attempt - 1:])
                 fair_slice = remaining / max(1, available)
                 timeout = min(float(config.get("timeoutSeconds") or 30), remaining,
                               max(minimum_attempt_seconds, fair_slice))
@@ -201,7 +207,11 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
                              attempt=attempted, stage=trace_fields().get("stage", task_code),
                              reason="fallback" if attempted > 1 else trace_fields().get("reason", "initial")):
                 async with asyncio.timeout(timeout):
-                    result = await invoke(copy.deepcopy(config))
+                    options = {}
+                    if schema_fallback:
+                        options["has_backup"] = any(i != index and eligible(i, candidate)
+                                                    for i, candidate in attempts[attempt:])
+                    result = await invoke(copy.deepcopy(config), **options)
         except AssistantError as exc:
             error = exc
         except (TimeoutError, httpx.TimeoutException):
@@ -212,15 +222,16 @@ async def execute_ai_task(task_code, runtime, invoke, *, simulate_primary_failur
             error = AssistantError("AI_PROVIDER_ERROR")
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError, RecursionError):
             error = AssistantError("AI_INVALID_RESPONSE")
-        if error is not None and error.code == "AI_REQUEST_REJECTED":
+        if error is not None and (error.code == "AI_REQUEST_REJECTED" or
+                                  (schema_fallback and error.code == "AI_INVALID_RESPONSE")):
             rejected_configs.add(index)
         if error is not None and error.code == "AI_RATE_LIMITED":
             rate_limited.add(identity)
             _remember_rate_limit(cooldowns, identity, error)
             quota_error = error
-        next_config = next((candidate.get("taskConfigId") for candidate_index, candidate in attempts[attempt:]
-                            if candidate_index not in rejected_configs and _rate_limit_identity(candidate) not in rate_limited
-                            and _rate_limit_identity(candidate) not in cooldowns), None)
+        exhausted = task_code == "vehicle_chatbot" and remaining_chat_calls() == 0
+        next_config = None if exhausted else next((candidate.get("taskConfigId") for i, candidate in attempts[attempt:]
+                                                   if eligible(i, candidate)), None)
         logger.info("ai_task_attempt %s", json.dumps({
             **trace_fields(), "reason": "fallback" if attempted > 1 else trace_fields().get("reason", "initial"),
             "task": task_code, "task_config_id": config.get("taskConfigId"), "priority": config.get("priority"),
