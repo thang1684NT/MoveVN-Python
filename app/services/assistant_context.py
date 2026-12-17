@@ -6,6 +6,23 @@ DENIED_FIELDS = {"confirmtoken", "checkouturl", "qrcode", "apikey", "password", 
                  "email", "phone", "phonenumber", "licenseplate", "nationalid",
                  "pickupaddress", "returnaddress", "customernote"}
 
+# The backend retains evidence and coordinates. The model needs only confirmation
+# status, precision and the current values to resolve a follow-up.
+_SERVER_FIELDS = {"stateSchemaVersion", "searchQueryMessageId", "sourceMessageId", "sourceTurnSequence",
+                  "updatedAt", "evidenceText", "pickupLatitude", "pickupLongitude", "returnLatitude", "returnLongitude"}
+
+
+def model_state(state, *, tight=False):
+    def project(value):
+        if isinstance(value, dict):
+            return {key: project(item) for key, item in value.items()
+                    if key not in _SERVER_FIELDS and item is not None}
+        if isinstance(value, list):
+            return [project(item) for item in value]
+        return value
+
+    return project(compact(state, tight=tight, preserve_lists=True))
+
 
 def compact(value, *, tight=False, depth=0, preserve_lists=False):
     if depth > 12:

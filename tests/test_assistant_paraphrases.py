@@ -29,18 +29,23 @@ def test_keywords_do_not_override_semantic_plan_or_invent_dates(question):
     assert result.tools == []
 
 
-def test_browse_named_car_without_dates_and_without_raw_sentence_backfill():
-    assistant, _ = planner({"query": "Mazda 3", "tools": [
-        {"name": "vehicles.search", "arguments": {"keyword": "Mazda 3"}}]})
-    result = asyncio.run(assistant.plan(PlanRequest(history=[{"role": "user", "content": "có Mazda 3 ko"}])))
-    assert result.tools[0].arguments == {"keyword": "Mazda 3", "type": "Car"}
+@pytest.mark.parametrize("name,vehicle_type", [("Mazda 3", "Car"), ("Honda Air Blade", "Motorbike"), ("Honda", None)])
+def test_browse_named_vehicle_preserves_semantic_class_without_dates_or_raw_sentence_backfill(name, vehicle_type):
+    arguments = {"keyword": name}
+    if vehicle_type:
+        arguments["type"] = vehicle_type
+    assistant, _ = planner({"query": name, "tools": [{"name": "vehicles.search", "arguments": arguments}]})
+    result = asyncio.run(assistant.plan(PlanRequest(history=[{"role": "user", "content": f"có {name} ko"}])))
+    assert result.tools[0].arguments == arguments
 
 
 def test_partial_date_is_not_fabricated_by_fallback():
     assistant, _ = planner({"query": "xe tự lái ngày mai", "tools": [
         {"name": "vehicles.search", "arguments": {}}]})
     result = asyncio.run(assistant.plan(PlanRequest(history=[{"role": "user", "content": "mai còn xe ko"}])))
-    assert result.tools[0].arguments == {"type": "Car"}
+    # No date or class was supplied by the semantic planner. Cars and motorbikes
+    # are both supported, so an ambiguous request must leave both options open.
+    assert result.tools[0].arguments == {}
 
 
 def test_mixed_request_keeps_both_semantic_policy_query_and_vehicle_lookup():
@@ -56,9 +61,9 @@ def test_context_and_semantic_date_edit_are_preserved():
                {"role": "assistant", "content": "Đã tìm thấy xe."},
                {"role": "user", "content": "7 chỗ thì sao"}]
     expected = {"startDate": "2026-10-06T08:00:00+07:00", "endDate": "2026-10-08T08:00:00+07:00",
-                "seatCount": "7", "transmission": "Automatic"}
+                "seatCount": "7", "transmission": "Automatic", "type": "Car"}
     assistant, provider = planner({"query": "ô tô tự lái", "tools": [{"name": "vehicles.search", "arguments": expected}]})
     result = asyncio.run(assistant.plan(PlanRequest(history=history)))
-    assert result.tools[0].arguments == expected | {"type": "Car"}
+    assert result.tools[0].arguments == expected
     context = json.loads(provider.chat_completion_result.call_args.kwargs["messages"][1]["content"])
     assert context["history"] == history

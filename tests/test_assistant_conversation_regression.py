@@ -9,6 +9,7 @@ from app.schemas.assistant import CompletionRequest, PlanRequest, Source, Verifi
 from app.services.ai_provider_service import ChatCompletionResult
 from app.services.assistant_service import AssistantService
 from app.services.assistant_evidence import verification_digest
+from app.services.rental_semantics import VEHICLE_DISCOVERY_SEMANTICS
 
 RUNTIME = {"provider": "cerebras", "model": "gpt-oss-120b", "apiKey": "test-only",
            "baseUrl": "https://cerebras.test/v1", "timeoutSeconds": 30}
@@ -22,6 +23,34 @@ HISTORY = [
 ]
 STATE = {"lastIntent": "VEHICLE_SEARCH", "activeFilters": {"type": "Car", "province": "Đà Nẵng"},
          "memory": {"blockedFields": [{"field": "dates", "reason": "weekend"}], "pendingQuestion": "Ngày thuê?"}}
+
+
+@pytest.mark.parametrize("question", [
+    "tôi muốn thuê xe đi trong đô thị nhỏ",
+    "tôi muốn tìm xe đi trong đô thị nhỏ",
+    "toi muon thue xe nho gon de di trong pho",
+    "I want to rent a compact car for city driving",
+])
+@pytest.mark.parametrize("history,state", [([], None), (HISTORY, STATE)])
+def test_use_case_discovery_reaches_shared_semantic_planner_with_existing_filters(question, history, state):
+    provider = AsyncMock()
+    provider.chat_completion_result.return_value = ChatCompletionResult(json.dumps({
+        "query": question, "intent": "VEHICLE_SEARCH",
+        "tools": [{"name": "vehicles.search", "arguments": {}}]}))
+    assistant = AssistantService(provider=provider, runtime_config=RUNTIME)
+    plan = asyncio.run(assistant.plan(PlanRequest(
+        history=[*history, {"role": "user", "content": question}], state=state)))
+    provider.chat_completion_result.assert_awaited_once()
+    messages = provider.chat_completion_result.call_args.kwargs["messages"]
+    assert VEHICLE_DISCOVERY_SEMANTICS in messages[0]["content"]
+    context = json.loads(messages[1]["content"])
+    assert context["history"][-1]["content"] == question
+    if state:
+        assert context["state"]["activeFilters"] == state["activeFilters"]
+    assert plan.intent == "VEHICLE_SEARCH" and plan.query == question
+    assert plan.policy_query is None
+    assert len(plan.tools) == 1 and plan.tools[0].name == "vehicles.search"
+    assert plan.tools[0].arguments == {}
 
 
 @pytest.mark.parametrize("history,state", [([], None), (HISTORY, STATE)])
