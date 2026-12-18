@@ -9,6 +9,7 @@ from app.services.image_loader import ImageLoadError, ImageLoader
 from app.services.national_id_service import NationalIdService
 from app.services.ocr_service import OcrProcessingError, OcrUnavailableError
 from app.services.ocr_space_service import OcrSpaceService
+from app.services.vehicle_registration_service import VehicleRegistrationService
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ async def verify_national_id_file(
     )
     try:
         content = await front_image.read()
-        ImageLoader()._decode(content)
+        image = ImageLoader()._decode(content)
     except ImageLoadError as exc:
         response = service.build_response_from_lines(request, [], ["IMAGE_DECODE_FAILED"])
         response.message = str(exc)
@@ -47,11 +48,14 @@ async def verify_national_id_file(
         return response
 
     try:
-        lines = await OcrSpaceService().read_text_bytes(
+        # Keep small images untouched; compress phone photos just under 900KB so OCR.space accepts them.
+        ocr_content, ocr_name, ocr_type = VehicleRegistrationService._prepare_ocr_upload(
             content,
+            image,
             front_image.filename or "national-id.jpg",
             front_image.content_type or "application/octet-stream",
         )
+        lines = await OcrSpaceService().read_text_bytes(ocr_content, ocr_name, ocr_type)
     except OcrUnavailableError as exc:
         response = service.build_response_from_lines(request, [], ["OCR_ENGINE_UNAVAILABLE"])
         response.message = str(exc)
