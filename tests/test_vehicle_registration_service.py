@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from app.core.config import get_settings
 from app.main import app
 from app.schemas.common import Recommendation, VehicleType
-from app.services.ocr_service import OcrProcessingError
+from app.schemas.requests import VehicleRegistrationVerificationRequest
+from app.services.ocr_service import OcrLine, OcrProcessingError
 from app.services.ocr_space_service import OcrSpaceService
 from app.services.vehicle_registration_service import VehicleRegistrationService
 
@@ -87,12 +88,80 @@ def test_car_registration_plate_is_not_confused_with_date_text() -> None:
     assert service._extract_plate(text) == "92A-41541"
 
 
-def test_clear_model_mismatch_is_rejected() -> None:
+def test_clear_model_mismatch_requires_manual_review() -> None:
     service = VehicleRegistrationService()
 
     recommendation = service._recommend(["MODEL_MISMATCH_CLEAR"], 0.9)
 
-    assert recommendation == Recommendation.REJECT
+    assert recommendation == Recommendation.MANUAL_REVIEW
+
+
+def test_model_not_found_requires_manual_review_when_plate_and_brand_match() -> None:
+    service = VehicleRegistrationService()
+    request = VehicleRegistrationVerificationRequest(
+        expectedVehicleType=VehicleType.MOTORBIKE,
+        expectedLicensePlate="59X1-12345",
+        expectedBrand="Honda",
+        expectedModel="Vision",
+        fileUrl="uploaded-file",
+    )
+    lines = [
+        OcrLine("Biển số đăng ký: 59X1-12345", 0.9),
+        OcrLine("Nhãn hiệu: HONDA", 0.9),
+        OcrLine("Số loại: JF86", 0.9),
+    ]
+
+    response = service.build_response_from_lines(request, lines)
+
+    assert response.valid is False
+    assert response.recommendation == Recommendation.MANUAL_REVIEW
+    assert "MODEL_MISMATCH_CLEAR" in response.flags
+
+
+def test_brand_or_plate_mismatch_still_rejected() -> None:
+    service = VehicleRegistrationService()
+
+    assert service._recommend(["BRAND_MISMATCH_CLEAR", "MODEL_MISMATCH_CLEAR"], 0.9) == Recommendation.REJECT
+    assert service._recommend(["LICENSE_PLATE_MISMATCH_CLEAR"], 0.9) == Recommendation.REJECT
+
+
+def test_model_token_prefix_and_brand_strip_matching() -> None:
+    service = VehicleRegistrationService()
+
+    assert service._matches_model("Wave", "Wave Alpha", "Honda") is True
+    assert service._matches_model("Exciter", "Exciter 155", "Yamaha") is True
+    assert service._matches_model("Exciter155", "Exciter", "Yamaha") is True
+    assert service._matches_model("Winner", "Winner X", "Honda") is True
+    assert service._matches_model("Vios 1.5G", "Vios", "Toyota") is True
+    assert service._matches_model("Mazda Mazda 3", "Mazda 3", "Mazda") is True
+    assert service._matches_model("3", "Mazda 3", "Mazda") is True
+    assert service._matches_model("Mazda 3", "3", "Mazda") is True
+
+    assert service._matches_model("Wave Alpha", "Wave RSX", "Honda") is False
+    assert service._matches_model("Mazda 3", "Mazda 6", "Mazda") is False
+    assert service._matches_model("VF", "VF7", "VinFast") is False
+    assert service._matches_model("Vision", "Lead", "Honda") is False
+
+
+def test_label_extraction_tolerates_vietnamese_diacritic_ocr_typos() -> None:
+    service = VehicleRegistrationService()
+    extracted = service._extract_fields(
+        [
+            OcrLine("Nhãn hiêu: YAMAHA", 0.9),
+            OcrLine("Sô loại: Exciter", 0.9),
+            OcrLine("Biển số: 59X1-12345", 0.9),
+        ]
+    )
+
+    assert extracted.brand == "YAMAHA"
+    assert extracted.model == "Exciter"
+
+
+def test_dark_and_bright_flags_have_vietnamese_error_messages() -> None:
+    service = VehicleRegistrationService()
+
+    assert service._error_message(["IMAGE_TOO_DARK"]) == "Ảnh quá tối"
+    assert service._error_message(["IMAGE_TOO_BRIGHT"]) == "Ảnh quá sáng"
 
 
 def test_blurry_image_passes_when_ocr_is_confident() -> None:
