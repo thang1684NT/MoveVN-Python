@@ -181,7 +181,7 @@ class VehicleRegistrationService:
         type_matches = registration_vehicle_type in {request.expected_vehicle_type, VehicleType.UNKNOWN}
         plate_matches = self._matches_license_plate(extracted.license_plate, request.expected_license_plate)
         brand_matches = self._matches_name(extracted.brand, request.expected_brand)
-        model_matches = self._matches_model(extracted.model, request.expected_model)
+        model_matches = self._matches_model(extracted.model, request.expected_model, request.expected_brand)
 
         if not extracted.license_plate:
             flags.append("LICENSE_PLATE_NOT_FOUND")
@@ -230,11 +230,11 @@ class VehicleRegistrationService:
         joined = "\n".join(raw_text)
         license_plate = self._extract_plate(joined)
         vehicle_type = self._infer_vehicle_type(joined, license_plate)
-        owner_name = self._extract_after_label(raw_text, [r"Chủ xe", r"Ten chu xe", r"Owner"])
-        brand = self._extract_after_label(raw_text, [r"Nhãn hiệu", r"Nhan hieu", r"Brand"])
-        model = self._extract_after_label(raw_text, [r"Số loại", r"So loai", r"Model"])
-        engine_number = self._extract_after_label(raw_text, [r"Số máy", r"So may", r"Engine"])
-        chassis_number = self._extract_after_label(raw_text, [r"Số khung", r"So khung", r"Chassis"])
+        owner_name = self._extract_after_label(raw_text, ["chu xe", "ten chu xe", "owner"])
+        brand = self._extract_after_label(raw_text, ["nhan hieu", "brand"])
+        model = self._extract_after_label(raw_text, ["so loai", "model"])
+        engine_number = self._extract_after_label(raw_text, ["so may", "engine"])
+        chassis_number = self._extract_after_label(raw_text, ["so khung", "chassis"])
 
         return VehicleRegistrationExtracted(
             licensePlate=license_plate,
@@ -318,17 +318,25 @@ class VehicleRegistrationService:
             return False
         return self._text_matches(extracted_normalized, expected_normalized)
 
-    def _matches_model(self, extracted: str | None, expected: str | None) -> bool | None:
+    def _matches_model(
+        self,
+        extracted: str | None,
+        expected: str | None,
+        expected_brand: str | None = None,
+    ) -> bool | None:
         if not expected:
             return None
-        extracted_base = self._base_model_name(extracted)
-        expected_base = self._base_model_name(expected)
+        extracted_base = self._base_model_name(extracted, expected_brand)
+        expected_base = self._base_model_name(expected, expected_brand)
         if not extracted_base:
             return False
-        return self._text_matches(extracted_base, expected_base, allow_contains=False)
+        if self._text_matches(extracted_base, expected_base, allow_contains=False):
+            return True
+        return self._matches_model_token_prefix(extracted_base, expected_base)
 
-    def _base_model_name(self, value: str | None) -> str:
+    def _base_model_name(self, value: str | None, brand: str | None = None) -> str:
         normalized = normalize_compare_text(value)
+        normalized = self._strip_brand_prefix(normalized, brand)
         normalized = re.sub(r"\b(abs|cbs|fi|esp|deluxe|special|premium|standard)\b", " ", normalized)
         normalized = re.sub(r"\s+", " ", normalized).strip()
 
@@ -341,6 +349,32 @@ class VehicleRegistrationService:
             return "sh"
 
         return normalized
+
+    @staticmethod
+    def _strip_brand_prefix(normalized: str, brand: str | None) -> str:
+        brand_norm = normalize_compare_text(brand)
+        if not normalized or not brand_norm:
+            return normalized
+        brand_pattern = re.escape(brand_norm)
+        current = normalized
+        while True:
+            stripped = re.sub(rf"^{brand_pattern}(?:\s+|(?=\d))", "", current).strip()
+            if not stripped or stripped == current:
+                break
+            current = stripped
+        return current
+
+    @staticmethod
+    def _matches_model_token_prefix(left: str, right: str) -> bool:
+        left_tokens = re.findall(r"[a-z]+|[0-9]+", left)
+        right_tokens = re.findall(r"[a-z]+|[0-9]+", right)
+        if not left_tokens or not right_tokens or len(left_tokens) == len(right_tokens):
+            return False
+        shorter, longer = (left_tokens, right_tokens) if len(left_tokens) < len(right_tokens) else (right_tokens, left_tokens)
+        if longer[: len(shorter)] != shorter:
+            return False
+        prefix_letters = "".join(token for token in shorter if token.isalpha())
+        return len(prefix_letters) >= 3 or shorter == ["sh"]
 
     def _text_matches(self, left: str, right: str, allow_contains: bool = True) -> bool:
         if not left or not right:
@@ -359,9 +393,11 @@ class VehicleRegistrationService:
         return SequenceMatcher(None, left_compact, right_compact).ratio() >= 0.88
 
     def _extract_after_label(self, lines: list[str], labels: list[str]) -> str | None:
+        normalized_labels = [normalize_compare_text(label) for label in labels if label]
         for index, line in enumerate(lines):
-            for label in labels:
-                if re.search(label, line, flags=re.IGNORECASE):
+            normalized_line = normalize_compare_text(line)
+            for label in normalized_labels:
+                if label and re.search(rf"\b{re.escape(label)}\b", normalized_line):
                     parts = re.split(r"[:：]", line, maxsplit=1)
                     if len(parts) == 2 and parts[1].strip():
                         return parts[1].strip()
@@ -373,6 +409,8 @@ class VehicleRegistrationService:
         flag_vn = {
             "IMAGE_TOO_BLURRY": "Ảnh hơi mờ",
             "IMAGE_TOO_SMALL": "Ảnh quá nhỏ",
+            "IMAGE_TOO_DARK": "Ảnh quá tối",
+            "IMAGE_TOO_BRIGHT": "Ảnh quá sáng",
             "DOCUMENT_NOT_READABLE": "Không đọc rõ giấy tờ",
             "NO_TEXT_DETECTED": "Không phát hiện chữ",
             "OCR_ENGINE_UNAVAILABLE": "Máy OCR không khả dụng",
@@ -394,10 +432,8 @@ class VehicleRegistrationService:
         reject_flags = {
             "LICENSE_PLATE_MISMATCH_CLEAR",
             "BRAND_MISMATCH_CLEAR",
-            "MODEL_MISMATCH_CLEAR",
             "LICENSE_PLATE_NOT_FOUND",
             "BRAND_NOT_FOUND",
-            "MODEL_NOT_FOUND",
         }
         need_more_flags = {
             "NO_TEXT_DETECTED",
